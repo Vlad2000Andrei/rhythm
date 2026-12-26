@@ -19,6 +19,7 @@ data class HabitEntity(
     val skipReminderIfCompleted: Boolean,
     val sortOrder: Int,
     val createdAtEpochDay: Long,
+    val endedAfterEpochDay: Long? = null,
     val rescheduledFromEpochDaysCsv: String = "",
     val rescheduledToEpochDaysCsv: String = "",
 )

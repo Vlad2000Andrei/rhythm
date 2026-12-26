@@ -61,7 +61,7 @@ class UpcomingTasksWidgetProvider : AppWidgetProvider() {
                         val today = LocalDate.now()
                         val habit = repo.getHabitById(habitId)
                         if (habit != null && today !in habit.rescheduledFromDates) {
-                            val canToggle = !habit.isPausedOn(today) ||
+                            val canToggle = (!habit.isPausedOn(today) && !habit.isDiscontinuedOn(today)) ||
                                 instanceIndex in repo.getCompletedInstancesOn(habitId, today)
                             if (canToggle) {
                                 repo.toggleCompletion(habitId, today, instanceIndex)

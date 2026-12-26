@@ -45,6 +45,9 @@ interface HabitDao {
     @Query("UPDATE habits SET rescheduledFromEpochDaysCsv = :fromCsv, rescheduledToEpochDaysCsv = :toCsv WHERE id = :habitId")
     suspend fun updateRescheduleOverrides(habitId: Long, fromCsv: String, toCsv: String)
 
+    @Query("UPDATE habits SET endedAfterEpochDay = :endedAfterEpochDay WHERE id = :habitId")
+    suspend fun updateEndedAfterEpochDay(habitId: Long, endedAfterEpochDay: Long?)
+
     @Query("DELETE FROM habits WHERE id = :habitId")
     suspend fun deleteHabitById(habitId: Long)
 

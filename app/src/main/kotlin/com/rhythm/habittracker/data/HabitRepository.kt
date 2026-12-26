@@ -74,6 +74,10 @@ interface HabitRepository {
         habitId: Long,
         today: LocalDate = LocalDate.now(),
     ): Habit? = null
+    suspend fun discontinueHabit(
+        habitId: Long,
+        endedAfterDate: LocalDate?,
+    ): Habit? = null
 }
 
 class RoomHabitRepository(
@@ -348,6 +352,15 @@ class RoomHabitRepository(
             habitId = habitId,
             pauses = updatedPauses.map { it.toEntity(habitId) },
         )
+        getHabitById(habitId)
+    }
+
+    override suspend fun discontinueHabit(
+        habitId: Long,
+        endedAfterDate: LocalDate?,
+    ): Habit? = habitMutationMutex.withLock {
+        getHabitById(habitId) ?: return null
+        dao.updateEndedAfterEpochDay(habitId, endedAfterDate?.toEpochDay())
         getHabitById(habitId)
     }
 }

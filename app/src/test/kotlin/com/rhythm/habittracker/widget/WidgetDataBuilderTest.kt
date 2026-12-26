@@ -213,4 +213,38 @@ class WidgetDataBuilderTest {
         assertTrue(data.orderedTasks[2].isCompleted)
         assertTrue(data.orderedTasks[3].isCompleted)
     }
+
+    @Test
+    fun discontinuedHabit_excludedFromUpcomingTasksAndShowsEndedStatusInSingleWidget() {
+        val today = LocalDate.of(2026, 5, 15)
+        val activeHabit = sampleHabit(
+            id = 1L,
+            title = "Deep Work",
+            hour = 8,
+            minute = 0,
+        )
+        val discontinuedHabit = sampleHabit(
+            id = 2L,
+            title = "Old Routine",
+            hour = 9,
+            minute = 0,
+        ).copy(endedAfterDate = today.minusDays(2))
+
+        val upcoming = WidgetDataBuilder.buildUpcomingTasksData(
+            habits = listOf(activeHabit, discontinuedHabit),
+            completedInstancesByDate = emptyMap(),
+            today = today,
+        )
+        assertEquals(1, upcoming.totalCount)
+        assertEquals("Deep Work", upcoming.orderedTasks.single().title)
+
+        val single = WidgetDataBuilder.buildSingleHabitData(
+            habits = listOf(activeHabit, discontinuedHabit),
+            completedInstancesByDate = emptyMap(),
+            configuredHabitId = 2L,
+            today = today,
+        )
+        assertFalse(single.isScheduledToday)
+        assertEquals("Discontinued after May 13", single.statusLabel)
+    }
 }

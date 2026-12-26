@@ -261,6 +261,54 @@ class HabitDetailViewModelTest {
         assertEquals(pauseStart, truncatedWindow.startDate)
         assertEquals(today.minusDays(1), truncatedWindow.endDate)
     }
+
+    @Test
+    fun habitDetail_discontinueAndReactivatePreserveHistoryAndAvoidPostEndSkips() = runTest {
+        val today = LocalDate.of(2026, 5, 15)
+        val created = today.minusDays(9)
+        val habit = Habit.singleSchedule(
+            id = 88L,
+            title = "Course",
+            cadenceType = CadenceType.DAILY,
+            createdAtEpochDay = created.toEpochDay(),
+        )
+        val completedDates = (0L..4L).associate { offset ->
+            created.plusDays(offset) to mapOf(88L to setOf(0))
+        }
+        val repo = FakeHabitDetailRepository(
+            habits = listOf(habit),
+            completedInstances = completedDates,
+        )
+        val viewModel = HabitDetailViewModel(
+            habitId = 88L,
+            repository = repo,
+            clockTodayProvider = { today },
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        // Discontinue after day 4 (5/5 days completed -> 100% rate, 0 skips)
+        val endAfter = created.plusDays(4)
+        viewModel.discontinueHabit(endAfter)
+        advanceUntilIdle()
+
+        val discontinuedState = viewModel.uiState.value
+        assertTrue(discontinuedState.isDiscontinued)
+        assertEquals(endAfter, discontinuedState.endedAfterDate)
+        assertEquals(5, discontinuedState.currentStreak)
+        assertEquals(5, discontinuedState.bestStreak)
+        assertEquals(100, discontinuedState.completionRatePercent)
+        assertEquals(0, discontinuedState.recentSkips)
+
+        // Reactivating clears endedAfterDate
+        viewModel.reactivateHabit()
+        advanceUntilIdle()
+        val reactivatedState = viewModel.uiState.value
+        assertFalse(reactivatedState.isDiscontinued)
+        assertNull(reactivatedState.endedAfterDate)
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -316,6 +364,13 @@ private class FakeHabitDetailRepository(
         val updated = current.copy(
             pauseWindows = CadenceEvaluator.resumeOrCancelPause(current.pauseWindows, today),
         )
+        habitsFlow.value = habitsFlow.value.map { if (it.id == habitId) updated else it }
+        return updated
+    }
+
+    override suspend fun discontinueHabit(habitId: Long, endedAfterDate: LocalDate?): Habit? {
+        val current = getHabitById(habitId) ?: return null
+        val updated = current.copy(endedAfterDate = endedAfterDate)
         habitsFlow.value = habitsFlow.value.map { if (it.id == habitId) updated else it }
         return updated
     }

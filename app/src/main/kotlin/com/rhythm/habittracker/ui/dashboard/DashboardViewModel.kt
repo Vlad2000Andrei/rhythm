@@ -162,7 +162,7 @@ class DashboardViewModel(
         viewModelScope.launch {
             val habit = repository.getHabitById(habitId) ?: return@launch
             if (date in habit.rescheduledFromDates) return@launch
-            if (habit.isPausedOn(date)) {
+            if (habit.isPausedOn(date) || habit.isDiscontinuedOn(date)) {
                 val existing = repository.getCompletedInstancesOn(habitId, date)
                 if (instanceIndex !in existing) return@launch
             }
@@ -260,7 +260,7 @@ class DashboardViewModel(
             )
             val dateSchedule = habit.scheduleForDate(selectedDate)
             val completedInstances = completedInstancesOnSelectedDate[habit.id].orEmpty()
-            if (habit.isPausedOn(selectedDate) && completedInstances.isNotEmpty()) {
+            if ((habit.isPausedOn(selectedDate) || habit.isDiscontinuedOn(selectedDate)) && completedInstances.isNotEmpty()) {
                 val sortedCompleted = completedInstances.sorted()
                 val totalInstances = maxOf(
                     dateSchedule.dailyTargetCount,
@@ -343,6 +343,7 @@ class DashboardViewModel(
         val pausedHabits = habits
             .filter { habit ->
                 habit.id !in dueHabitIds &&
+                    !habit.isDiscontinuedOn(selectedDate) &&
                     habit.isPausedOn(selectedDate) &&
                     (effectiveDomain == "All Habits" || habit.domain.equals(effectiveDomain, ignoreCase = true))
             }
@@ -375,7 +376,8 @@ class DashboardViewModel(
             today = today,
         )
 
-        val allStreaks = habits.map { habit ->
+        val activeHabitsToday = habits.filterNot { it.isDiscontinuedOn(today) }
+        val allStreaks = activeHabitsToday.map { habit ->
             CadenceEvaluator.calculateStreak(habit, fullyCompletedByHabit[habit.id].orEmpty(), today)
         }
         val longestStreak = allStreaks.maxOrNull() ?: 0
@@ -426,7 +428,7 @@ class DashboardViewModel(
             }
         }
 
-        val activeHabitsTodayCount = habits.count { !it.isPausedOn(today) }
+        val activeHabitsTodayCount = activeHabitsToday.count { !it.isPausedOn(today) }
 
         return DashboardUiState(
             isLoading = false,

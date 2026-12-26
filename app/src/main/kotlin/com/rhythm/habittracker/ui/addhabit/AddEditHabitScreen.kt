@@ -227,6 +227,7 @@ fun AddEditHabitScreen(
         onAdjustCycleOn = viewModel::adjustCycleOn,
         onAdjustCycleOff = viewModel::adjustCycleOff,
         onSelectCustomStartDate = viewModel::selectCustomStartDate,
+        onSelectEndedAfterDate = viewModel::selectEndedAfterDate,
         onAdjustTargetPerPeriod = viewModel::adjustTargetPerPeriod,
         onToggleTimeSlotEnabled = { slotId ->
             val target = uiState.targetTimes.firstOrNull { it.id == slotId }
@@ -296,6 +297,7 @@ fun AddEditHabitScreenContent(
     onDeleteHabit: () -> Unit,
     modifier: Modifier = Modifier,
     onSelectCustomStartDate: (LocalDate) -> Unit = {},
+    onSelectEndedAfterDate: (LocalDate?) -> Unit = {},
     onConfirmSaveScope: (HabitEditScope) -> Unit = {},
     onDismissSaveScope: () -> Unit = {},
     onDismissUnsavedChanges: () -> Unit = {},
@@ -367,6 +369,7 @@ fun AddEditHabitScreenContent(
                     onAdjustCycleOn = onAdjustCycleOn,
                     onAdjustCycleOff = onAdjustCycleOff,
                     onSelectCustomStartDate = onSelectCustomStartDate,
+                    onSelectEndedAfterDate = onSelectEndedAfterDate,
                     onAdjustTargetPerPeriod = onAdjustTargetPerPeriod,
                 )
 
@@ -1221,6 +1224,7 @@ private fun IdentityAndSignatureCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CadenceEngineCard(
     uiState: AddEditHabitUiState,
@@ -1240,9 +1244,13 @@ private fun CadenceEngineCard(
     onAdjustCycleOn: (Int) -> Unit,
     onAdjustCycleOff: (Int) -> Unit,
     onSelectCustomStartDate: (LocalDate) -> Unit,
+    onSelectEndedAfterDate: (LocalDate?) -> Unit,
     onAdjustTargetPerPeriod: (Int) -> Unit,
 ) {
     val tokens = RhythmTheme.tokens
+    var showEndDatePicker by remember { mutableStateOf(false) }
+    val today = remember { LocalDate.now() }
+    val endDateFmt = remember { DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH) }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = RhythmSurfaceContainerLowest,
@@ -1384,6 +1392,176 @@ private fun CadenceEngineCard(
                     )
                 }
             }
+
+            HorizontalDivider(thickness = 1.dp, color = RhythmSurfaceContainer)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "END HABIT AFTER (OPTIONAL)",
+                        style = tokens.labelSm,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RhythmOnSurfaceVariant,
+                        letterSpacing = 0.7.sp,
+                    )
+                    val endedAfter = uiState.endedAfterDate
+                    if (endedAfter != null && today.isAfter(endedAfter)) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = RhythmSurfaceContainerHigh,
+                        ) {
+                            Text(
+                                text = "DISCONTINUED",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = RhythmOnSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = RhythmSurfaceContainerLow,
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.endedAfterDate != null) RhythmPrimary else RhythmSurfaceContainerHigh,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showEndDatePicker = true },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CalendarToday,
+                                    contentDescription = null,
+                                    tint = if (uiState.endedAfterDate != null) RhythmPrimary else RhythmOnSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = uiState.endedAfterDate?.let { "Ends after ${it.format(endDateFmt)}" }
+                                        ?: "Never (Ongoing)",
+                                    style = tokens.bodyMd,
+                                    fontWeight = if (uiState.endedAfterDate != null) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (uiState.endedAfterDate != null) RhythmOnSurface else RhythmOnSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = if (uiState.endedAfterDate != null) "CHANGE" else "SET DATE",
+                                style = tokens.labelSm,
+                                fontWeight = FontWeight.SemiBold,
+                                color = RhythmPrimary,
+                            )
+                        }
+                    }
+
+                    if (uiState.endedAfterDate != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = RhythmSurfaceContainerLow,
+                            border = BorderStroke(1.dp, RhythmSurfaceContainerHigh),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSelectEndedAfterDate(null) },
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear end date",
+                                    tint = RhythmOnSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEndDatePicker) {
+        val initialEndDate = uiState.endedAfterDate ?: today
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = initialEndDate
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showEndDatePicker = false },
+            colors = DatePickerDefaults.colors(containerColor = RhythmSurfaceContainerLowest),
+            confirmButton = {
+                Button(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            val picked = Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            onSelectEndedAfterDate(picked)
+                        }
+                        showEndDatePicker = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RhythmPrimary,
+                        contentColor = RhythmOnPrimary,
+                    ),
+                ) {
+                    Text("Confirm")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (uiState.endedAfterDate != null) {
+                        TextButton(
+                            onClick = {
+                                onSelectEndedAfterDate(null)
+                                showEndDatePicker = false
+                            },
+                        ) {
+                            Text("Ongoing", color = RhythmPrimary)
+                        }
+                    }
+                    TextButton(onClick = { showEndDatePicker = false }) {
+                        Text("Cancel", color = RhythmOnSurfaceVariant)
+                    }
+                }
+            },
+        ) {
+            DatePicker(
+                state = datePickerState,
+                colors = DatePickerDefaults.colors(
+                    containerColor = RhythmSurfaceContainerLowest,
+                    selectedDayContainerColor = RhythmPrimary,
+                    selectedDayContentColor = RhythmOnPrimary,
+                    todayDateBorderColor = RhythmPrimary,
+                    todayContentColor = RhythmPrimary,
+                ),
+            )
         }
     }
 }
@@ -2149,6 +2327,7 @@ private fun CustomCadenceBody(
                 cycleDaysOn = uiState.cycleDaysOn,
                 cycleDaysOff = uiState.cycleDaysOff,
                 anchorDate = uiState.anchorDate,
+                endedAfterDate = uiState.endedAfterDate,
             )
         }
         val projectionStart = remember(uiState.anchorDate, today) {

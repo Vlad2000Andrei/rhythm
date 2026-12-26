@@ -488,6 +488,57 @@ class DashboardViewModelTest {
         assertEquals(TimeOfDayBucket.MORNING, yesterdayState.completedHabits.single().bucket)
     }
 
+    @Test
+    fun dashboard_hidesDiscontinuedHabitsFromTodayWhilePreservingHistoricalDates() = runTest {
+        val today = LocalDate.of(2026, 5, 15)
+        val yesterday = today.minusDays(1)
+        val fakeRepo = FakeDashboardRepository(
+            initialHabits = listOf(
+                Habit.singleSchedule(
+                    id = 1L,
+                    title = "Active Habit",
+                    cadenceType = CadenceType.DAILY,
+                    createdAtEpochDay = today.minusDays(10).toEpochDay(),
+                ),
+                Habit.singleSchedule(
+                    id = 2L,
+                    title = "Ended Habit",
+                    cadenceType = CadenceType.DAILY,
+                    createdAtEpochDay = today.minusDays(10).toEpochDay(),
+                    endedAfterDate = yesterday,
+                    pauseWindows = listOf(HabitPauseWindow(1L, yesterday, today.plusDays(3))),
+                ),
+            ),
+            initialCompletions = mapOf(
+                yesterday to setOf(2L),
+            ),
+        )
+        val viewModel = DashboardViewModel(
+            repository = fakeRepo,
+            clockTodayProvider = { today },
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val todayState = viewModel.uiState.value
+        assertEquals(listOf("Active Habit"), todayState.pendingHabits.map { it.habit.title })
+        assertTrue(todayState.pausedHabits.isEmpty())
+        assertEquals(1, todayState.totalActiveHabits)
+
+        // Attempting to check discontinued habit on today is ignored
+        viewModel.toggleHabitCompletion(2L, 0, today)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.completedHabits.isEmpty())
+
+        // Historical date (yesterday) still shows the completion before end date
+        viewModel.selectDate(yesterday)
+        advanceUntilIdle()
+        val yesterdayState = viewModel.uiState.value
+        assertEquals(listOf("Ended Habit"), yesterdayState.completedHabits.map { it.habit.title })
+    }
+
     private fun DashboardUiState.StreakForHabit(habitId: Long): Int =
         (pendingHabits + completedHabits).first { it.habit.id == habitId }.streakDays
 }

@@ -42,6 +42,7 @@ class HabitReminderReceiver : BroadcastReceiver() {
                 val today = LocalDate.now()
                 val todaySchedule = habit.scheduleForDate(today)
                 val slotEnabled = todaySchedule.targetTimes.getOrNull(slotIndex)?.enabled == true
+                val isDiscontinuedToday = habit.isDiscontinuedOn(today)
                 val isPausedToday = habit.isPausedOn(today)
 
                 val completedDatesThisWeek = repo.getCompletedDatesInWeek(
@@ -54,7 +55,8 @@ class HabitReminderReceiver : BroadcastReceiver() {
                 val isCompletedToday = slotIndex in completedInstances ||
                     completedInstances.size >= todaySchedule.dailyTargetCount
 
-                if (!isPausedToday &&
+                if (!isDiscontinuedToday &&
+                    !isPausedToday &&
                     slotEnabled &&
                     isDueToday &&
                     !(habit.skipReminderIfCompleted && isCompletedToday)

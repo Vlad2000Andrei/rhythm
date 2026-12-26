@@ -81,6 +81,7 @@ data class AddEditHabitUiState(
     val targetTimes: List<TargetTimeSlot> = DEFAULT_TARGET_TIMES,
     val skipReminderIfCompleted: Boolean = true,
     val anchorDate: LocalDate = LocalDate.now(),
+    val endedAfterDate: LocalDate? = null,
     val draftSavedIndicator: Boolean = true,
     val hasUnsavedChanges: Boolean = false,
     val pendingSaveScopeDialog: SaveScopeDialogState? = null,
@@ -186,6 +187,7 @@ class AddEditHabitViewModel(
                             targetTimes = latest.targetTimes.ifEmpty { AddEditHabitUiState.DEFAULT_TARGET_TIMES },
                             skipReminderIfCompleted = habit.skipReminderIfCompleted,
                             anchorDate = latest.anchorDate,
+                            endedAfterDate = habit.endedAfterDate,
                             hasUnsavedChanges = false,
                         )
                     }
@@ -235,6 +237,7 @@ class AddEditHabitViewModel(
                 targetTimes = draft.targetTimes.ifEmpty { AddEditHabitUiState.DEFAULT_TARGET_TIMES },
                 skipReminderIfCompleted = draft.skipReminderIfCompleted,
                 anchorDate = draft.anchorDateEpochDay?.let(LocalDate::ofEpochDay) ?: clockTodayProvider(),
+                endedAfterDate = draft.endedAfterDateEpochDay?.let(LocalDate::ofEpochDay),
             )
         }
     }
@@ -258,7 +261,8 @@ class AddEditHabitViewModel(
         val hasIdentityChanged = state.title.trim() != snapshot.title.trim() ||
             state.description.trim() != snapshot.description.trim() ||
             state.selectedDomain.trim() != snapshot.domain.trim() ||
-            state.selectedColor.hex != snapshot.colorHex
+            state.selectedColor.hex != snapshot.colorHex ||
+            state.endedAfterDate != snapshot.endedAfterDate
 
         val baselineTimes = latest.targetTimes.ifEmpty { AddEditHabitUiState.DEFAULT_TARGET_TIMES }
         val hasReminderSettingsChanged =
@@ -311,6 +315,7 @@ class AddEditHabitViewModel(
             skipReminderIfCompleted = state.skipReminderIfCompleted,
             sortOrder = 0,
             createdAtEpochDay = today.toEpochDay(),
+            endedAfterDate = state.endedAfterDate,
             rescheduledFromDates = emptySet(),
             rescheduledToDates = emptySet(),
             schedules = listOf(baselineSchedule),
@@ -346,6 +351,7 @@ class AddEditHabitViewModel(
                     targetTimes = state.targetTimes,
                     skipReminderIfCompleted = state.skipReminderIfCompleted,
                     anchorDateEpochDay = state.anchorDate.toEpochDay(),
+                    endedAfterDateEpochDay = state.endedAfterDate?.toEpochDay(),
                 ),
             )
         }
@@ -522,6 +528,10 @@ class AddEditHabitViewModel(
         updateAndPersistDraft { it.copy(anchorDate = date) }
     }
 
+    fun selectEndedAfterDate(date: LocalDate?) {
+        updateAndPersistDraft { it.copy(endedAfterDate = date) }
+    }
+
     fun adjustTargetPerPeriod(delta: Int) {
         updateAndPersistDraft { state ->
             val currentCount = maxOf(state.targetPerPeriod, state.targetTimes.size)
@@ -656,6 +666,7 @@ class AddEditHabitViewModel(
                     updatedSkipReminderIfCompleted = current.skipReminderIfCompleted,
                     updatedTargetTimes = current.targetTimes,
                     today = today,
+                    updatedEndedAfterDate = current.endedAfterDate,
                 )
                 val savedId = repository.saveHabit(updated)
                 reminderScheduler?.scheduleHabitReminders(updated.copy(id = savedId))
@@ -710,6 +721,7 @@ class AddEditHabitViewModel(
                 updatedSchedule = stagedSchedule,
                 scope = scope,
                 effectiveFrom = effectiveDate,
+                updatedEndedAfterDate = current.endedAfterDate,
             )
             val savedId = repository.saveHabit(updated)
             reminderScheduler?.scheduleHabitReminders(updated.copy(id = savedId))

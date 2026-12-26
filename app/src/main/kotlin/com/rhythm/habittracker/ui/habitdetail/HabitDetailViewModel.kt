@@ -77,6 +77,8 @@ data class HabitDetailUiState(
     val scheduledThisWeek: Int = 0,
     val activePause: HabitPauseWindow? = null,
     val upcomingPauses: List<HabitPauseWindow> = emptyList(),
+    val isDiscontinued: Boolean = false,
+    val endedAfterDate: LocalDate? = null,
     val isCompletedToday: Boolean = false,
     val effectiveTomorrowNotice: Boolean = false,
 )
@@ -128,6 +130,30 @@ class HabitDetailViewModel(
             val updated = repository.resumeOrCancelPause(
                 habitId = habitId,
                 today = today,
+            )
+            if (updated != null) {
+                reminderScheduler?.scheduleHabitReminders(updated)
+            }
+        }
+    }
+
+    fun discontinueHabit(endedAfterDate: LocalDate) {
+        viewModelScope.launch {
+            val updated = repository.discontinueHabit(
+                habitId = habitId,
+                endedAfterDate = endedAfterDate,
+            )
+            if (updated != null) {
+                reminderScheduler?.scheduleHabitReminders(updated)
+            }
+        }
+    }
+
+    fun reactivateHabit() {
+        viewModelScope.launch {
+            val updated = repository.discontinueHabit(
+                habitId = habitId,
+                endedAfterDate = null,
             )
             if (updated != null) {
                 reminderScheduler?.scheduleHabitReminders(updated)
@@ -267,6 +293,14 @@ class HabitDetailViewModel(
         }
         val isCompletedToday = completedInstancesByDate[today]?.get(habit.id).orEmpty().isNotEmpty()
         val effectiveTomorrowNotice = latestSchedule.effectiveFrom?.isAfter(today) == true
+        val isDiscontinued = habit.isDiscontinued(today)
+        val activePause = if (isDiscontinued) null else habit.activePause(today)
+        val upcomingPauses = if (isDiscontinued) {
+            emptyList()
+        } else {
+            val endCap = habit.endedAfterDate
+            habit.upcomingPauses(today).filter { endCap == null || !it.startDate.isAfter(endCap) }
+        }
 
         return HabitDetailUiState(
             isLoading = false,
@@ -286,8 +320,10 @@ class HabitDetailViewModel(
             recentWeekDays = recentWeekDays,
             completedThisWeek = completedThisWeek,
             scheduledThisWeek = scheduledThisWeek,
-            activePause = habit.activePause(today),
-            upcomingPauses = habit.upcomingPauses(today),
+            activePause = activePause,
+            upcomingPauses = upcomingPauses,
+            isDiscontinued = isDiscontinued,
+            endedAfterDate = habit.endedAfterDate,
             isCompletedToday = isCompletedToday,
             effectiveTomorrowNotice = effectiveTomorrowNotice,
         )

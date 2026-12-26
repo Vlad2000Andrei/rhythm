@@ -30,8 +30,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PauseCircleOutline
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -122,6 +124,8 @@ fun HabitDetailScreen(
         onEditHabit = onEditHabit,
         onPauseHabit = viewModel::pauseHabit,
         onResumeOrCancelPause = viewModel::resumeOrCancelPause,
+        onDiscontinueHabit = viewModel::discontinueHabit,
+        onReactivateHabit = viewModel::reactivateHabit,
         modifier = modifier,
     )
 }
@@ -134,11 +138,14 @@ fun HabitDetailScreenContent(
     modifier: Modifier = Modifier,
     onPauseHabit: (LocalDate, LocalDate, Long?) -> Unit = { _, _, _ -> },
     onResumeOrCancelPause: () -> Unit = {},
+    onDiscontinueHabit: (LocalDate) -> Unit = {},
+    onReactivateHabit: () -> Unit = {},
 ) {
     val habit = uiState.habit
     val accent = habit?.accentColor?.color ?: HabitAccentColor.ROYAL_BLUE.color
     var pauseDialogEditingWindow by remember { mutableStateOf<HabitPauseWindow?>(null) }
     var showPauseDialog by remember { mutableStateOf(false) }
+    var showDiscontinueDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -169,6 +176,8 @@ fun HabitDetailScreenContent(
                 habit = habit,
                 accent = accent,
                 isPausedToday = uiState.activePause != null,
+                isDiscontinued = uiState.isDiscontinued,
+                hasUpcomingEnd = !uiState.isDiscontinued && uiState.endedAfterDate != null,
                 currentStreak = uiState.currentStreak,
                 bestStreak = uiState.bestStreak,
                 completionRatePercent = uiState.completionRatePercent,
@@ -200,7 +209,22 @@ fun HabitDetailScreenContent(
                 scheduledThisWeek = uiState.scheduledThisWeek,
             )
 
-            val displayedPause = uiState.activePause ?: uiState.upcomingPauses.firstOrNull()
+            val endedAfterDate = uiState.endedAfterDate
+            if (endedAfterDate != null) {
+                DiscontinuedStatusCard(
+                    endedAfterDate = endedAfterDate,
+                    today = uiState.today,
+                    isDiscontinued = uiState.isDiscontinued,
+                    onEditEndDate = { showDiscontinueDialog = true },
+                    onReactivateOrCancel = onReactivateHabit,
+                )
+            }
+
+            val displayedPause = if (uiState.isDiscontinued) {
+                null
+            } else {
+                uiState.activePause ?: uiState.upcomingPauses.firstOrNull()
+            }
             if (displayedPause != null) {
                 PauseStatusCard(
                     pauseWindow = displayedPause,
@@ -216,63 +240,10 @@ fun HabitDetailScreenContent(
                     },
                     onResumeOrCancel = onResumeOrCancelPause,
                 )
+            }
 
-                Button(
-                    onClick = { onEditHabit(habit.id) },
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RhythmPrimary,
-                        contentColor = RhythmOnPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Edit Habit",
-                        style = RhythmTheme.tokens.bodyMd,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            pauseDialogEditingWindow = null
-                            showPauseDialog = true
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, RhythmSurfaceContainerHigh),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = RhythmSurfaceContainerLowest,
-                            contentColor = RhythmOnSurface,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PauseCircleOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Pause",
-                            style = RhythmTheme.tokens.bodyMd,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-
+            if (uiState.isDiscontinued || displayedPause != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = { onEditHabit(habit.id) },
                         shape = RoundedCornerShape(8.dp),
@@ -281,20 +252,133 @@ fun HabitDetailScreenContent(
                             contentColor = RhythmOnPrimary,
                         ),
                         modifier = Modifier
-                            .weight(1.4f)
+                            .fillMaxWidth()
                             .height(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Edit,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Edit Habit",
                             style = RhythmTheme.tokens.bodyMd,
                             fontWeight = FontWeight.SemiBold,
                         )
+                    }
+
+                    if (!uiState.isDiscontinued && endedAfterDate == null) {
+                        OutlinedButton(
+                            onClick = { showDiscontinueDialog = true },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, RhythmSurfaceContainerHigh),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = RhythmSurfaceContainerLowest,
+                                contentColor = RhythmOnSurfaceVariant,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.EventBusy,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Discontinue Habit",
+                                style = RhythmTheme.tokens.bodyMd,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                pauseDialogEditingWindow = null
+                                showPauseDialog = true
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, RhythmSurfaceContainerHigh),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = RhythmSurfaceContainerLowest,
+                                contentColor = RhythmOnSurface,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PauseCircleOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Pause",
+                                style = RhythmTheme.tokens.bodyMd,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        Button(
+                            onClick = { onEditHabit(habit.id) },
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RhythmPrimary,
+                                contentColor = RhythmOnPrimary,
+                            ),
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .height(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Edit Habit",
+                                style = RhythmTheme.tokens.bodyMd,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    if (endedAfterDate == null) {
+                        OutlinedButton(
+                            onClick = { showDiscontinueDialog = true },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, RhythmSurfaceContainerHigh),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = RhythmSurfaceContainerLowest,
+                                contentColor = RhythmOnSurfaceVariant,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.EventBusy,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Discontinue Habit",
+                                style = RhythmTheme.tokens.bodyMd,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
                 }
             }
@@ -311,6 +395,21 @@ fun HabitDetailScreenContent(
             onConfirm = { startDate, endDate, editingId ->
                 showPauseDialog = false
                 onPauseHabit(startDate, endDate, editingId)
+            },
+        )
+    }
+
+    if (showDiscontinueDialog && habit != null) {
+        DiscontinueHabitDialog(
+            habitTitle = habit.title,
+            today = uiState.today,
+            createdDate = LocalDate.ofEpochDay(habit.createdAtEpochDay),
+            isCompletedToday = uiState.isCompletedToday,
+            existingEndedAfterDate = uiState.endedAfterDate,
+            onDismiss = { showDiscontinueDialog = false },
+            onConfirm = { endAfterDate ->
+                showDiscontinueDialog = false
+                onDiscontinueHabit(endAfterDate)
             },
         )
     }
@@ -367,6 +466,8 @@ private fun HabitOverviewCard(
     habit: Habit,
     accent: Color,
     isPausedToday: Boolean,
+    isDiscontinued: Boolean,
+    hasUpcomingEnd: Boolean,
     currentStreak: Int,
     bestStreak: Int,
     completionRatePercent: Int,
@@ -423,15 +524,31 @@ private fun HabitOverviewCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    val statusColor = if (isPausedToday) Color(0xFFD97706) else accent
+                    val statusColor = when {
+                        isDiscontinued -> RhythmOnSurfaceVariant
+                        isPausedToday || hasUpcomingEnd -> Color(0xFFD97706)
+                        else -> accent
+                    }
+                    val statusIcon = when {
+                        isDiscontinued -> Icons.Outlined.Archive
+                        isPausedToday -> Icons.Outlined.PauseCircleOutline
+                        hasUpcomingEnd -> Icons.Outlined.EventBusy
+                        else -> Icons.Filled.Verified
+                    }
+                    val statusText = when {
+                        isDiscontinued -> "DISCONTINUED"
+                        isPausedToday -> "PAUSED"
+                        hasUpcomingEnd -> "ENDING SOON"
+                        else -> "ACTIVE CADENCE"
+                    }
                     Icon(
-                        imageVector = if (isPausedToday) Icons.Outlined.PauseCircleOutline else Icons.Filled.Verified,
+                        imageVector = statusIcon,
                         contentDescription = null,
                         tint = statusColor,
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = if (isPausedToday) "PAUSED" else "ACTIVE CADENCE",
+                        text = statusText,
                         style = RhythmTheme.tokens.labelSm,
                         fontWeight = FontWeight.SemiBold,
                         color = statusColor,
@@ -1510,6 +1627,369 @@ private fun PauseHabitDialog(
             },
             dismissButton = {
                 TextButton(onClick = { pickingEndDate = false }) {
+                    Text("Cancel", color = RhythmOnSurfaceVariant)
+                }
+            },
+        ) {
+            DatePicker(
+                state = pickerState,
+                colors = DatePickerDefaults.colors(
+                    containerColor = RhythmSurfaceContainerLowest,
+                    selectedDayContainerColor = RhythmPrimary,
+                    selectedDayContentColor = RhythmOnPrimary,
+                    todayDateBorderColor = RhythmPrimary,
+                    todayContentColor = RhythmPrimary,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiscontinuedStatusCard(
+    endedAfterDate: LocalDate,
+    today: LocalDate,
+    isDiscontinued: Boolean,
+    onEditEndDate: () -> Unit,
+    onReactivateOrCancel: () -> Unit,
+) {
+    val shortFormatter = remember { DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH) }
+    val shortYearFormatter = remember { DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH) }
+    val fullFormatter = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.ENGLISH) }
+    val amber = Color(0xFFD97706)
+    val accentBorder = if (isDiscontinued) RhythmSurfaceContainerHigh else amber.copy(alpha = 0.45f)
+    val dateLabel = endedAfterDate.format(
+        if (endedAfterDate.year == today.year) shortFormatter else shortYearFormatter,
+    ).uppercase(Locale.ENGLISH)
+    val daysRemaining = (endedAfterDate.toEpochDay() - today.toEpochDay() + 1L).toInt().coerceAtLeast(1)
+    val badgeText = when {
+        isDiscontinued -> "ENDED"
+        endedAfterDate == today -> "LAST DAY"
+        else -> "${daysRemaining}D LEFT"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = RhythmSurfaceContainerLowest,
+        border = BorderStroke(1.dp, accentBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = if (isDiscontinued) Icons.Outlined.Archive else Icons.Outlined.EventBusy,
+                        contentDescription = null,
+                        tint = if (isDiscontinued) RhythmOnSurfaceVariant else amber,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (isDiscontinued) {
+                            "DISCONTINUED · AFTER $dateLabel"
+                        } else {
+                            "ENDING AFTER $dateLabel"
+                        },
+                        style = RhythmTheme.tokens.labelMd,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RhythmOnSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = if (isDiscontinued) RhythmSurfaceContainerHigh else amber.copy(alpha = 0.14f),
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = RhythmTheme.tokens.labelSm,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDiscontinued) RhythmOnSurfaceVariant else amber,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            Text(
+                text = if (isDiscontinued) {
+                    "Last active ${endedAfterDate.format(fullFormatter)}. Removed from Today's Dashboard and reminders with all completion history preserved."
+                } else {
+                    "Active through ${endedAfterDate.format(fullFormatter)} · Discontinues ${endedAfterDate.plusDays(1).format(fullFormatter)} with history preserved."
+                },
+                style = RhythmTheme.tokens.bodySm,
+                color = RhythmOnSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onEditEndDate,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, RhythmSurfaceContainerHigh),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                ) {
+                    Text(
+                        text = "Edit End Date",
+                        style = RhythmTheme.tokens.labelMd,
+                        color = RhythmOnSurface,
+                    )
+                }
+
+                Button(
+                    onClick = onReactivateOrCancel,
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isDiscontinued) RhythmPrimary else RhythmError.copy(alpha = 0.12f),
+                        contentColor = if (isDiscontinued) RhythmOnPrimary else RhythmError,
+                    ),
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .height(40.dp),
+                ) {
+                    if (isDiscontinued) {
+                        Icon(
+                            imageVector = Icons.Outlined.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = if (isDiscontinued) "Reactivate" else "Cancel End",
+                        style = RhythmTheme.tokens.labelMd,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DiscontinueHabitDialog(
+    habitTitle: String,
+    today: LocalDate,
+    createdDate: LocalDate,
+    isCompletedToday: Boolean,
+    existingEndedAfterDate: LocalDate?,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate) -> Unit,
+) {
+    val tokens = RhythmTheme.tokens
+    val defaultDate = existingEndedAfterDate ?: if (isCompletedToday) today else today.minusDays(1)
+    var selectedEndAfterDate by remember(existingEndedAfterDate, today) { mutableStateOf(defaultDate) }
+    var pickingDate by remember { mutableStateOf(false) }
+
+    val dateFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.ENGLISH) }
+    val summaryFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.ENGLISH) }
+
+    val presets = remember(today) {
+        listOf(
+            "End Now" to today.minusDays(1),
+            "After Today" to today,
+            "End of Week" to today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)),
+            "End of Month" to today.withDayOfMonth(today.lengthOfMonth()),
+        )
+    }
+
+    val isImmediate = selectedEndAfterDate.isBefore(today)
+    val summaryHeader = when {
+        isImmediate -> "DISCONTINUED IMMEDIATELY · LAST ACTIVE ${selectedEndAfterDate.format(summaryFmt).uppercase(Locale.ENGLISH)}"
+        selectedEndAfterDate == today -> "ACTIVE TODAY · DISCONTINUES TOMORROW"
+        else -> "ACTIVE THROUGH ${selectedEndAfterDate.format(summaryFmt).uppercase(Locale.ENGLISH)}"
+    }
+    val summaryBody = when {
+        isImmediate -> "Stops showing on Today's Dashboard and mutes reminders immediately. All past completions and streaks remain preserved."
+        selectedEndAfterDate == today -> "Stays active for today, then moves to Discontinued tomorrow with all completion history preserved."
+        else -> "Discontinues ${selectedEndAfterDate.plusDays(1).format(summaryFmt)}. All completion history and streaks remain preserved."
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RhythmSurfaceContainerLowest,
+        shape = RoundedCornerShape(14.dp),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "DISCONTINUE HABIT",
+                    style = tokens.labelSm,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RhythmOnSurfaceVariant,
+                )
+                Text(
+                    text = habitTitle,
+                    style = tokens.headlineMd,
+                    color = RhythmOnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presets.forEach { (label, presetDate) ->
+                        val selected = selectedEndAfterDate == presetDate
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (selected) RhythmPrimary else RhythmSurfaceContainerLow,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) RhythmPrimary else RhythmSurfaceContainerHigh,
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { selectedEndAfterDate = presetDate },
+                        ) {
+                            Text(
+                                text = label,
+                                style = tokens.labelSm,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) RhythmOnPrimary else RhythmOnSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = RhythmSurfaceContainerLow,
+                    border = BorderStroke(1.dp, RhythmSurfaceContainerHigh),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { pickingDate = true },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "End After Date",
+                            style = tokens.bodySm,
+                            color = RhythmOnSurfaceVariant,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarToday,
+                                contentDescription = null,
+                                tint = RhythmOnSurfaceVariant,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = selectedEndAfterDate.format(dateFmt),
+                                style = tokens.labelMd,
+                                fontWeight = FontWeight.SemiBold,
+                                color = RhythmOnSurface,
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = RhythmSurfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = summaryHeader,
+                            style = tokens.labelSm,
+                            fontWeight = FontWeight.SemiBold,
+                            color = RhythmOnSurface,
+                        )
+                        Text(
+                            text = summaryBody,
+                            style = tokens.bodySm,
+                            color = RhythmOnSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selectedEndAfterDate) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RhythmPrimary,
+                    contentColor = RhythmOnPrimary,
+                ),
+            ) {
+                Text(if (existingEndedAfterDate != null) "Update End Date" else "Discontinue")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = RhythmOnSurfaceVariant)
+            }
+        },
+    )
+
+    if (pickingDate) {
+        val minDate = minOf(createdDate, today.minusDays(1))
+        val minMillis = minDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = maxOf(selectedEndAfterDate, minDate)
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli(),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis >= minMillis
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { pickingDate = false },
+            colors = DatePickerDefaults.colors(containerColor = RhythmSurfaceContainerLowest),
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val picked = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                            selectedEndAfterDate = maxOf(picked, minDate)
+                        }
+                        pickingDate = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RhythmPrimary,
+                        contentColor = RhythmOnPrimary,
+                    ),
+                ) {
+                    Text("Confirm")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickingDate = false }) {
                     Text("Cancel", color = RhythmOnSurfaceVariant)
                 }
             },

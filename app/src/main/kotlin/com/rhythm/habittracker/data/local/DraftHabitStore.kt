@@ -45,6 +45,7 @@ data class HabitDraft(
     ),
     val skipReminderIfCompleted: Boolean = true,
     val anchorDateEpochDay: Long? = null,
+    val endedAfterDateEpochDay: Long? = null,
 )
 
 interface DraftHabitStore {

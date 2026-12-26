@@ -24,7 +24,7 @@ import com.rhythm.habittracker.domain.model.HabitSchedule
         CustomDomainEntity::class,
         DashboardPreferencesEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class HabitDatabase : RoomDatabase() {
@@ -300,6 +300,14 @@ abstract class HabitDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `habits` ADD COLUMN `endedAfterEpochDay` INTEGER DEFAULT NULL",
+                )
+            }
+        }
+
         fun getInstance(context: Context): HabitDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -307,7 +315,7 @@ abstract class HabitDatabase : RoomDatabase() {
                     HabitDatabase::class.java,
                     "rhythm_habits.db",
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }

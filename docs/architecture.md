@@ -18,19 +18,19 @@ app/src/main/kotlin/com/rhythm/habittracker/
 ├── NavigationKeys.kt                # @Serializable NavKey routes (DashboardRoute, AllHabitsRoute, HabitDetailRoute, AddEditHabitRoute)
 ├── RhythmApplication.kt             # Application class, manual DI container (AppContainer) & reactive widget auto-refresh observer
 ├── data/
-│   ├── HabitRepository.kt           # HabitRepository interface + unified Mutex-serialized RoomHabitRepository (CRUD, pause/resume & RescheduleOutcome/UndoToken)
+│   ├── HabitRepository.kt           # HabitRepository interface + unified Mutex-serialized RoomHabitRepository (CRUD, pause/resume, discontinue/reactivate & RescheduleOutcome/UndoToken)
 │   └── local/
 │       ├── DraftHabitStore.kt       # DataStore Preferences autosave for in-progress new habits
-│       ├── HabitDatabase.kt         # RoomDatabase singleton (rhythm_habits.db, v5 w/ lossless MIGRATION_4_5)
+│       ├── HabitDatabase.kt         # RoomDatabase singleton (rhythm_habits.db, v6 w/ lossless MIGRATION_4_5 & MIGRATION_5_6)
 │       ├── HabitMapper.kt           # HabitWithDetails / HabitScheduleEntity / HabitPauseEntity <-> Domain conversion
-│       ├── dao/HabitDao.kt          # @Transaction HabitWithDetails queries, ABORT inserts, schedule/pause upserts & atomic reschedule/undo cleanup
-│       └── entity/HabitEntity.kt    # HabitEntity (lean identity), HabitScheduleEntity, HabitPauseEntity, HabitWithDetails, HabitCompletionEntity, CustomDomainEntity, DashboardPreferencesEntity
+│       ├── dao/HabitDao.kt          # @Transaction HabitWithDetails queries, ABORT inserts, schedule/pause/end-date updates & atomic reschedule/undo cleanup
+│       └── entity/HabitEntity.kt    # HabitEntity (lean identity + endedAfterEpochDay), HabitScheduleEntity, HabitPauseEntity, HabitWithDetails, HabitCompletionEntity, CustomDomainEntity, DashboardPreferencesEntity
 ├── domain/
-│   ├── CadenceEvaluator.kt          # Pure date-scoped recurrence, effective-dated editing, pause windows, unified ISO-week streaks, rescheduling, summary formatting, horizon & matrix math
-│   └── model/HabitModels.kt         # Habit, HabitSchedule, HabitPauseWindow, HabitEditScope, HabitAccentColor, CadenceType, TargetTimeSlot, enums
+│   ├── CadenceEvaluator.kt          # Pure date-scoped recurrence, effective-dated editing, pause windows, discontinuation, unified ISO-week streaks, rescheduling, summary formatting, horizon & matrix math
+│   └── model/HabitModels.kt         # Habit (w/ endedAfterDate), HabitSchedule, HabitPauseWindow, HabitEditScope, HabitAccentColor, CadenceType, TargetTimeSlot, enums
 ├── reminders/
-│   ├── HabitReminderReceiver.kt     # BroadcastReceiver enforcing pause/mute/due checks, firing notifications & rolling to next unpaused date
-│   └── HabitReminderScheduler.kt    # ReminderScheduler interface + date/pause-aware AlarmManager implementation (MAX_MANAGED_SLOTS = 20)
+│   ├── HabitReminderReceiver.kt     # BroadcastReceiver enforcing discontinue/pause/mute/due checks, firing notifications & rolling to next active unpaused date
+│   └── HabitReminderScheduler.kt    # ReminderScheduler interface + date/pause/discontinue-aware AlarmManager implementation (MAX_MANAGED_SLOTS = 20)
 ├── widget/
 │   ├── WidgetModels.kt              # WidgetKind, WidgetThemeMode, SingleHabitWidgetData, OverallMatrixWidgetData, UpcomingTasksWidgetData, WidgetTaskItem
 │   ├── WidgetPreferencesStore.kt    # SharedPreferences store for per-widget Light/Dark mode & Single-Habit target ID
@@ -47,16 +47,16 @@ app/src/main/kotlin/com/rhythm/habittracker/
     │   ├── AddEditHabitScreen.kt    # New / Edit Habit Architect UI + Daily/Weekly/Monthly/Custom tabs + SaveScopeDialog, UnsavedChangesDialog & Domain delete confirm
     │   └── AddEditHabitViewModel.kt # Form state, DataStore new-habit draft autosave, staged existing-habit edits, smart cutoff scope prompting & delete
     ├── allhabits/
-    │   ├── AllHabitsScreen.kt       # System Inventory list, telemetry bar, live search (incl. "paused"), pause badges, domain chips & detail/edit navigation
-    │   └── AllHabitsViewModel.kt    # Inventory stats, pause labels, domain chip counts, search/domain filtering into AllHabitsUiState
+    │   ├── AllHabitsScreen.kt       # System Inventory list, telemetry bar, live search (incl. "paused"/"discontinued"/"ended"), ACTIVE & collapsible DISCONTINUED groups, status badges, domain chips & detail/edit navigation
+    │   └── AllHabitsViewModel.kt    # Inventory stats, active/discontinued partitioning, pause/end labels, domain chip counts, search/domain filtering into AllHabitsUiState
     ├── components/
     │   └── RhythmComponents.kt      # RhythmBrandMark, RhythmProfileAvatar, RhythmTactileSwitch, RhythmConfettiOverlay, RhythmMatrixCell (emerald + 'X' + '||' pause bars)
     ├── dashboard/
-    │   ├── DashboardScreen.kt       # Dashboard UI, expandable FAB nav, heatmap, weekly strip, swipe-to-reschedule (w/ pause conflict check), wave & collapsible PAUSED strip
+    │   ├── DashboardScreen.kt       # Dashboard UI, expandable FAB nav, heatmap, weekly strip, swipe-to-reschedule (w/ pause & discontinued conflict check), wave & collapsible PAUSED strip
     │   └── DashboardViewModel.kt    # Combines DB flows + date/domain/sort filters + pausedHabits (PausedHabitItem) + reschedule/undo state into DashboardUiState
     ├── habitdetail/
-    │   ├── HabitDetailScreen.kt     # Read-only habit analytics, 20-week matrix, PauseStatusCard & PauseHabitDialog, target schedule & Edit Habit CTA
-    │   └── HabitDetailViewModel.kt  # Computes streaks, overall rate, prorated flex target, pause/resume mutations w/ ReminderScheduler sync into HabitDetailUiState
+    │   ├── HabitDetailScreen.kt     # Read-only habit analytics, 20-week matrix, PauseStatusCard & PauseHabitDialog, DiscontinuedStatusCard & DiscontinueHabitDialog, target schedule & Edit Habit CTA
+    │   └── HabitDetailViewModel.kt  # Computes streaks, overall rate, prorated flex target, pause/resume & discontinue/reactivate mutations w/ ReminderScheduler sync into HabitDetailUiState
     └── theme/
         ├── Color.kt                 # Calibrated monochrome surface spectrum + emerald heatmap color
         ├── Theme.kt                 # RhythmTheme & CompositionLocal typography provider
@@ -256,6 +256,8 @@ sequenceDiagram
     UI->>UI: onNavigateBack()
 ```
 
-### 3. Pixel-Clock Habit Pausing Flow (`HabitDetailViewModel`)
+### 3. Pixel-Clock Habit Pausing & Discontinuation Flows (`HabitDetailViewModel`)
 
 Tapping **Pause** or **Resume Early / Cancel Pause** inside [`HabitDetailScreen.kt`](../app/src/main/kotlin/com/rhythm/habittracker/ui/habitdetail/HabitDetailScreen.kt) delegates through `HabitDetailViewModel` -> `RoomHabitRepository.pauseHabit` / `resumeOrCancelPause` (serialized by `habitMutationMutex`), updates `habit_pauses` via `CadenceEvaluator.addOrUpdatePauseWindow` / `resumeOrCancelPause`, and immediately re-syncs alarms through `ReminderScheduler.scheduleHabitReminders` so muted days skip notifications and unpaused recovery days resume on schedule.
+
+Tapping **Discontinue Habit**, **Edit End Date**, or **Reactivate / Cancel End** inside [`HabitDetailScreen.kt`](../app/src/main/kotlin/com/rhythm/habittracker/ui/habitdetail/HabitDetailScreen.kt) (or setting **End Habit After** in [`AddEditHabitScreen.kt`](../app/src/main/kotlin/com/rhythm/habittracker/ui/addhabit/AddEditHabitScreen.kt)) delegates through `RoomHabitRepository.discontinueHabit` / `saveHabit`, persists `Habit.endedAfterDate` (`endedAfterEpochDay`), preserves all completion history & streaks, and cancels or re-arms reminders via `ReminderScheduler.scheduleHabitReminders`.
