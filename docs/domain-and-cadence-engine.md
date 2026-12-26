@@ -18,12 +18,16 @@ classDiagram
         +Boolean skipReminderIfCompleted
         +Int sortOrder
         +Long createdAtEpochDay
+        +LocalDate? endedAfterDate
         +Set~LocalDate~ rescheduledFromDates
         +Set~LocalDate~ rescheduledToDates
         +List~HabitSchedule~ schedules
         +List~HabitPauseWindow~ pauseWindows
         +HabitSchedule latestSchedule
         +scheduleForDate(LocalDate) HabitSchedule
+        +isDiscontinuedOn(LocalDate) Boolean
+        +isDiscontinued(LocalDate) Boolean
+        +hasUpcomingEnd(LocalDate) Boolean
         +isPausedOn(LocalDate) Boolean
         +activePause(LocalDate) HabitPauseWindow?
         +upcomingPauses(LocalDate) List~HabitPauseWindow~
@@ -127,21 +131,21 @@ classDiagram
 
 ---
 
-## Effective-Dated Scheduling & Pause Rules (`isHabitScheduledOn`, `isHabitDueOn` & `rescheduleHabitDate`)
+## Effective-Dated Scheduling, Pausing & Discontinuation Rules (`isHabitScheduledOn`, `isHabitDueOn` & `rescheduleHabitDate`)
 
-Every `Habit` holds a chronological list of `HabitSchedule` versions (`effectiveFrom == null` for the initial baseline stored at `HabitSchedule.BASELINE_EPOCH_DAY = Long.MIN_VALUE`, plus optional dated versions sorted by `HabitSchedule.CHRONOLOGICAL_ORDER`) and normalized `HabitPauseWindow` date ranges. For any calendar date `date`, `habit.scheduleForDate(date)` resolves the active `HabitSchedule` version, while `habit.latestSchedule` returns the newest scheduled rule (e.g. for "starts tomorrow" edits).
+Every `Habit` holds a chronological list of `HabitSchedule` versions (`effectiveFrom == null` for the initial baseline stored at `HabitSchedule.BASELINE_EPOCH_DAY = Long.MIN_VALUE`, plus optional dated versions sorted by `HabitSchedule.CHRONOLOGICAL_ORDER`), normalized `HabitPauseWindow` date ranges, and an optional inclusive last active date `endedAfterDate: LocalDate?` (dates strictly after `endedAfterDate` are discontinued via `isDiscontinuedOn(date)`). For any calendar date `date`, `habit.scheduleForDate(date)` resolves the active `HabitSchedule` version, while `habit.latestSchedule` returns the newest scheduled rule (e.g. for "starts tomorrow" edits).
 
-`CadenceEvaluator` distinguishes between calendar scheduling, daily due visibility, schedule edits, pause suspension, and single-occurrence reschedules:
+`CadenceEvaluator` distinguishes between calendar scheduling, daily due visibility, schedule edits, pause suspension, habit discontinuation, and single-occurrence reschedules:
 1. **`isHabitScheduledOn(habit, date)`** — Is `date` an active scheduled calendar day for `habit`?
-   - Returns `false` immediately if `habit.isPausedOn(date)` is `true` or `date in habit.rescheduledFromDates`.
+   - Returns `false` immediately if `habit.isDiscontinuedOn(date)` is `true`, `habit.isPausedOn(date)` is `true`, or `date in habit.rescheduledFromDates`.
    - Returns `true` if `date in habit.rescheduledToDates`.
    - Otherwise resolves `val schedule = habit.scheduleForDate(date)` and delegates to `isBaseCadenceScheduledOn(schedule, date)`. Note that for `CadenceType.WEEKLY` with `WeeklyTargetMode.FLEXIBLE_POOL`, `isBaseCadenceScheduledOn` evaluates `date.dayOfWeek in schedule.scheduledDays` so conflict checks in `RescheduleHabitDialog` do not block every calendar day.
 2. **`isHabitDueOn(habit, date, completedDates)`** — Should `habit` appear on the Dashboard / reminders for `date`?
    - If `date in habit.rescheduledFromDates`, returns `false` first (even if stray completions existed prior to sanitization).
-   - If `date in completedDates`, returns `true` (so already-completed occurrences on a date remain visible even if a pause begins the same day).
-   - If `habit.isPausedOn(date)`, returns `false`.
+   - If `date in completedDates`, returns `true` (so already-completed occurrences on a date remain visible even if a pause or end date begins).
+   - If `habit.isDiscontinuedOn(date)` or `habit.isPausedOn(date)`, returns `false`.
    - If `date in habit.rescheduledToDates`, returns `true`.
-   - If `habit.scheduleForDate(date).isFlexibleWeeklyPool`, checks completions logged in that ISO `Mon–Sun` week against **`flexiblePoolDueTargetForWeek(habit, weekStart, date)`**, which uses `scheduleForDate(date).scheduledDays.size` and prorates proportionally across unpaused days in partially paused weeks: `round(baseTarget * activeDays / 7.0).coerceIn(1, min(baseTarget, activeDays))` (or `0` when all 7 days are paused). Remaining unpaused days of a mid-week edit week immediately use the new active schedule's target.
+   - If `habit.scheduleForDate(date).isFlexibleWeeklyPool`, checks completions logged in that ISO `Mon–Sun` week against **`flexiblePoolDueTargetForWeek(habit, weekStart, date)`**, which uses `scheduleForDate(date).scheduledDays.size` and prorates proportionally across active (non-paused and non-discontinued) days in partially paused/ended weeks: `round(baseTarget * activeDays / 7.0).coerceIn(1, min(baseTarget, activeDays))` (or `0` when all 7 days are unavailable). Remaining active days of a mid-week edit week immediately use the new active schedule's target.
    - Otherwise, delegates to `isBaseCadenceScheduledOn(schedule, date)`.
 3. **Effective-Dated Schedule Edits (`applyScheduleEdit`, `applyIdentityAndReminderOnlyEdit`, `hasCadenceChanged`, `hasScheduleOrTimesChanged`)**:
    - `hasScheduleOrTimesChanged(old, new)` detects changes to cadence rules, `dailyTargetCount`, or target `(hour, minute)` pairs (ignoring reminder-only toggles `slot.enabled` and `skipReminderIfCompleted`).
@@ -156,11 +160,13 @@ Every `Habit` holds a chronological list of `HabitSchedule` versions (`effective
    - `resumeOrCancelPause(existing, today)`: if an active pause covers `today` with `startDate < today`, truncates `endDate = today.minusDays(1)` so past paused days remain protected; if `startDate == today`, deletes that pause window; otherwise cancels the next upcoming scheduled pause (`startDate > today`).
 5. **`sanitizeRescheduleOverrides(habit)` & `rescheduleHabitDate(habit, fromDate, toDate)`**:
    - `sanitizeRescheduleOverrides` evaluates each `from`/`to` date against `scheduleForDate(date)` (retaining moved flexible-pool days, pruning out-of-cadence `from` dates and base-covered `to` dates, and eliminating `from`/`to` overlap).
-   - `rescheduleHabitDate` rejects shifts (returns `null`) when `fromDate == toDate`, either date is paused (`isPausedOn`), `fromDate` is not eligible, or `isHabitScheduledOn(sanitized, toDate)` is already `true`.
+   - `rescheduleHabitDate` rejects shifts (returns `null`) when `fromDate == toDate`, either date is discontinued (`isDiscontinuedOn`) or paused (`isPausedOn`), `fromDate` is not eligible, or `isHabitScheduledOn(sanitized, toDate)` is already `true`.
 
 ```mermaid
 flowchart TD
-    Start(["isHabitScheduledOn(habit, date)"]) --> Paused{"habit.isPausedOn(date)?"}
+    Start(["isHabitScheduledOn(habit, date)"]) --> Discontinued{"habit.isDiscontinuedOn(date)?"}
+    Discontinued -- "Yes" --> MFalse["false"]
+    Discontinued -- "No" --> Paused{"habit.isPausedOn(date)?"}
     Paused -- "Yes" --> MFalse["false"]
     Paused -- "No" --> ReschedFrom{"date in rescheduledFromDates?"}
     ReschedFrom -- "Yes" --> MFalse["false"]

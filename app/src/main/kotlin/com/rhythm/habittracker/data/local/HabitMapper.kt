@@ -93,6 +93,7 @@ fun HabitWithDetails.toDomain(): Habit {
         skipReminderIfCompleted = habit.skipReminderIfCompleted,
         sortOrder = habit.sortOrder,
         createdAtEpochDay = habit.createdAtEpochDay,
+        endedAfterDate = habit.endedAfterEpochDay?.let(LocalDate::ofEpochDay),
         rescheduledFromDates = rescheduledFromDates,
         rescheduledToDates = rescheduledToDates,
         schedules = mappedSchedules,
@@ -110,6 +111,7 @@ fun Habit.toEntity(): HabitEntity = HabitEntity(
     skipReminderIfCompleted = skipReminderIfCompleted,
     sortOrder = sortOrder,
     createdAtEpochDay = createdAtEpochDay,
+    endedAfterEpochDay = endedAfterDate?.toEpochDay(),
     rescheduledFromEpochDaysCsv = rescheduledFromDates.map { it.toEpochDay() }.sorted().joinToString(","),
     rescheduledToEpochDaysCsv = rescheduledToDates.map { it.toEpochDay() }.sorted().joinToString(","),
 )

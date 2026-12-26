@@ -170,6 +170,84 @@ class AllHabitsViewModelTest {
         assertEquals("ALL", viewModel.uiState.value.selectedDomainKey)
         assertEquals(3, viewModel.uiState.value.filteredHabits.size)
     }
+
+    @Test
+    fun allHabits_separatesDiscontinuedHabitsIntoOwnGroupAndPreservesSearchAndFilter() = runTest {
+        val today = LocalDate.of(2026, 5, 15)
+        val repo = FakeAllHabitsRepository(
+            habits = listOf(
+                Habit.singleSchedule(
+                    id = 1L,
+                    title = "Deep Work",
+                    domain = "Focus",
+                    cadenceType = CadenceType.DAILY,
+                    sortOrder = 0,
+                    createdAtEpochDay = today.minusDays(10).toEpochDay(),
+                ),
+                Habit.singleSchedule(
+                    id = 2L,
+                    title = "Ending Soon Habit",
+                    domain = "Focus",
+                    cadenceType = CadenceType.DAILY,
+                    sortOrder = 1,
+                    createdAtEpochDay = today.minusDays(10).toEpochDay(),
+                    endedAfterDate = today.plusDays(2), // still active today!
+                ),
+                Habit.singleSchedule(
+                    id = 3L,
+                    title = "Spring Course",
+                    domain = "Mind",
+                    cadenceType = CadenceType.DAILY,
+                    sortOrder = 2,
+                    createdAtEpochDay = today.minusDays(10).toEpochDay(),
+                    endedAfterDate = today.minusDays(2), // discontinued!
+                ),
+            ),
+            completedInstances = mapOf(
+                today.minusDays(4) to mapOf(3L to setOf(0)),
+                today.minusDays(3) to mapOf(3L to setOf(0)),
+                today.minusDays(2) to mapOf(3L to setOf(0)),
+            ),
+        )
+
+        val viewModel = AllHabitsViewModel(
+            repository = repo,
+            clockTodayProvider = { today },
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(3, state.totalHabits)
+        assertEquals(2, state.totalActiveHabits)
+        assertEquals(1, state.totalDiscontinuedHabits)
+        assertEquals(listOf("Deep Work", "Ending Soon Habit"), state.filteredActiveHabits.map { it.habit.title })
+        assertEquals(listOf("Spring Course"), state.filteredDiscontinuedHabits.map { it.habit.title })
+
+        val endingItem = state.filteredActiveHabits.first { it.habit.id == 2L }
+        assertFalse(endingItem.isDiscontinued)
+        assertEquals("ENDS AFTER MAY 17", endingItem.endStatusLabel)
+
+        val discontinuedItem = state.filteredDiscontinuedHabits.single()
+        assertTrue(discontinuedItem.isDiscontinued)
+        assertEquals("ENDED AFTER MAY 13", discontinuedItem.endStatusLabel)
+        assertEquals(3, discontinuedItem.streakDays) // history preserved!
+
+        // Search "discontinued" filters down to the discontinued group
+        viewModel.onSearchQueryChanged("discontinued")
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.filteredActiveHabits.isEmpty())
+        assertEquals(listOf("Spring Course"), viewModel.uiState.value.filteredDiscontinuedHabits.map { it.habit.title })
+
+        // Domain filter applies across both groups
+        viewModel.clearSearch()
+        viewModel.selectDomain("MIND")
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.filteredActiveHabits.isEmpty())
+        assertEquals(listOf("Spring Course"), viewModel.uiState.value.filteredDiscontinuedHabits.map { it.habit.title })
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

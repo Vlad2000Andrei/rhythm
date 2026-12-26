@@ -219,6 +219,7 @@ data class Habit(
     val skipReminderIfCompleted: Boolean = true,
     val sortOrder: Int = 0,
     val createdAtEpochDay: Long = LocalDate.now().toEpochDay(),
+    val endedAfterDate: LocalDate? = null,
     val rescheduledFromDates: Set<LocalDate> = emptySet(),
     val rescheduledToDates: Set<LocalDate> = emptySet(),
     val schedules: List<HabitSchedule> = listOf(HabitSchedule()),
@@ -240,6 +241,14 @@ data class Habit(
             ?: schedules.minWithOrNull(HabitSchedule.CHRONOLOGICAL_ORDER)
             ?: HabitSchedule()
     }
+
+    fun isDiscontinuedOn(date: LocalDate): Boolean =
+        endedAfterDate != null && date.isAfter(endedAfterDate)
+
+    fun isDiscontinued(today: LocalDate): Boolean = isDiscontinuedOn(today)
+
+    fun hasUpcomingEnd(today: LocalDate): Boolean =
+        endedAfterDate != null && !today.isAfter(endedAfterDate)
 
     fun isPausedOn(date: LocalDate): Boolean =
         pauseWindows.any { it.contains(date) }
@@ -286,6 +295,7 @@ data class Habit(
             sortOrder: Int = 0,
             anchorDate: LocalDate = LocalDate.now(),
             createdAtEpochDay: Long = LocalDate.now().toEpochDay(),
+            endedAfterDate: LocalDate? = null,
             rescheduledFromDates: Set<LocalDate> = emptySet(),
             rescheduledToDates: Set<LocalDate> = emptySet(),
             pauseWindows: List<HabitPauseWindow> = emptyList(),
@@ -299,6 +309,7 @@ data class Habit(
             skipReminderIfCompleted = skipReminderIfCompleted,
             sortOrder = sortOrder,
             createdAtEpochDay = createdAtEpochDay,
+            endedAfterDate = endedAfterDate,
             rescheduledFromDates = rescheduledFromDates,
             rescheduledToDates = rescheduledToDates,
             schedules = listOf(

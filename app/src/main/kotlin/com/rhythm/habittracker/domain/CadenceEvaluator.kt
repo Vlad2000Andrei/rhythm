@@ -89,6 +89,7 @@ object CadenceEvaluator {
     )
 
     fun isHabitScheduledOn(habit: Habit, date: LocalDate): Boolean {
+        if (habit.isDiscontinuedOn(date)) return false
         if (habit.isPausedOn(date)) return false
         if (date in habit.rescheduledFromDates) return false
         if (date in habit.rescheduledToDates) return true
@@ -182,9 +183,10 @@ object CadenceEvaluator {
     }
 
     /**
-     * Returns true when any schedule timeline entry or pause window differs between [old] and [new].
+     * Returns true when any schedule timeline entry, pause window, or end date differs between [old] and [new].
      */
     fun hasHabitScheduleOrPauseChanged(old: Habit, new: Habit): Boolean {
+        if (old.endedAfterDate != new.endedAfterDate) return true
         val oldSchedules = old.schedules.sortedWith(HabitSchedule.CHRONOLOGICAL_ORDER)
         val newSchedules = new.schedules.sortedWith(HabitSchedule.CHRONOLOGICAL_ORDER)
         if (oldSchedules.size != newSchedules.size) return true
@@ -214,6 +216,7 @@ object CadenceEvaluator {
         updatedSchedule: HabitSchedule,
         scope: HabitEditScope,
         effectiveFrom: LocalDate,
+        updatedEndedAfterDate: LocalDate? = existing.endedAfterDate,
     ): Habit {
         val normalizedUpdated = updatedSchedule.copy(
             scheduledDays = updatedSchedule.scheduledDays.ifEmpty { DayOfWeek.entries.toSet() },
@@ -230,6 +233,7 @@ object CadenceEvaluator {
             domain = updatedDomain.trim(),
             colorHex = updatedColorHex,
             skipReminderIfCompleted = updatedSkipReminderIfCompleted,
+            endedAfterDate = updatedEndedAfterDate,
         )
 
         return when (scope) {
@@ -311,6 +315,7 @@ object CadenceEvaluator {
         updatedSkipReminderIfCompleted: Boolean,
         updatedTargetTimes: List<TargetTimeSlot>,
         today: LocalDate,
+        updatedEndedAfterDate: LocalDate? = existing.endedAfterDate,
     ): Habit {
         val sortedSchedules = existing.schedules
             .sortedWith(HabitSchedule.CHRONOLOGICAL_ORDER)
@@ -346,6 +351,7 @@ object CadenceEvaluator {
             domain = updatedDomain.trim(),
             colorHex = updatedColorHex,
             skipReminderIfCompleted = updatedSkipReminderIfCompleted,
+            endedAfterDate = updatedEndedAfterDate,
             schedules = updatedSchedules,
         )
     }
@@ -404,12 +410,17 @@ object CadenceEvaluator {
 
     /**
      * Shifts a scheduled occurrence of [habit] from [fromDate] to [toDate].
-     * Returns null when [fromDate] == [toDate], either date is paused,
+     * Returns null when [fromDate] == [toDate], either date is discontinued or paused,
      * [fromDate] is not currently scheduled/due, or [toDate] already has a scheduled instance.
      */
     fun rescheduleHabitDate(habit: Habit, fromDate: LocalDate, toDate: LocalDate): Habit? {
         val sanitized = sanitizeRescheduleOverrides(habit)
-        if (fromDate == toDate || sanitized.isPausedOn(fromDate) || sanitized.isPausedOn(toDate)) {
+        if (fromDate == toDate ||
+            sanitized.isDiscontinuedOn(fromDate) ||
+            sanitized.isDiscontinuedOn(toDate) ||
+            sanitized.isPausedOn(fromDate) ||
+            sanitized.isPausedOn(toDate)
+        ) {
             return null
         }
         val fromSchedule = sanitized.scheduleForDate(fromDate)
@@ -526,15 +537,18 @@ object CadenceEvaluator {
 
     /**
      * Computes the effective Flexible Pool weekly due target for the week starting at [weekStart],
-     * prorated by active (non-paused) days in that week.
+     * prorated by active (non-paused and non-discontinued) days in that week.
      */
     fun flexiblePoolDueTargetForWeek(habit: Habit, weekStart: LocalDate, date: LocalDate): Int {
         val baseTarget = habit.scheduleForDate(date).scheduledDays.size.coerceAtLeast(1)
-        val pausedDays = (0L..6L).count { habit.isPausedOn(weekStart.plusDays(it)) }
-        val activeDays = (7 - pausedDays).coerceIn(0, 7)
+        val unavailableDays = (0L..6L).count { offset ->
+            val day = weekStart.plusDays(offset)
+            habit.isPausedOn(day) || habit.isDiscontinuedOn(day)
+        }
+        val activeDays = (7 - unavailableDays).coerceIn(0, 7)
         return when {
             activeDays == 0 -> 0
-            pausedDays == 0 -> baseTarget
+            unavailableDays == 0 -> baseTarget
             else -> ((baseTarget * activeDays) / 7.0)
                 .roundToInt()
                 .coerceIn(1, minOf(baseTarget, activeDays))
@@ -548,6 +562,7 @@ object CadenceEvaluator {
     ): Boolean {
         if (date in habit.rescheduledFromDates) return false
         if (date in completedDates) return true
+        if (habit.isDiscontinuedOn(date)) return false
         if (habit.isPausedOn(date)) return false
         if (date in habit.rescheduledToDates) return true
         val schedule = habit.scheduleForDate(date)
@@ -708,7 +723,7 @@ object CadenceEvaluator {
         completedDates: Set<LocalDate>,
         runCompletions: Int,
     ): Boolean {
-        val unpausedRunDays = runDays.filterNot { habit.isPausedOn(it) }
+        val unpausedRunDays = runDays.filterNot { habit.isPausedOn(it) || habit.isDiscontinuedOn(it) }
         if (unpausedRunDays.isEmpty()) return true
 
         val minFlexTarget = unpausedRunDays.minOf {
@@ -724,7 +739,10 @@ object CadenceEvaluator {
         if (runCompletions >= runRequired) return true
 
         val weekEnd = weekStart.plusDays(6)
-        val weekUnpausedDays = (0L..6L).count { !habit.isPausedOn(weekStart.plusDays(it)) }
+        val weekUnpausedDays = (0L..6L).count { offset ->
+            val day = weekStart.plusDays(offset)
+            !habit.isPausedOn(day) && !habit.isDiscontinuedOn(day)
+        }
         val weekRequired = if (weekUnpausedDays == 7) {
             minFlexTarget
         } else {
@@ -835,7 +853,8 @@ object CadenceEvaluator {
             (0 until 7).map { dayOffset ->
                 val date = weekMonday.plusDays(dayOffset.toLong())
                 val isFuture = date.isAfter(today)
-                val allPaused = habits.isNotEmpty() && habits.all { it.isPausedOn(date) }
+                val activeHabitsOnDate = habits.filterNot { it.isDiscontinuedOn(date) }
+                val allPaused = activeHabitsOnDate.isNotEmpty() && activeHabitsOnDate.all { it.isPausedOn(date) }
                 val scheduledHabits = habits.filter { isHabitScheduledOn(it, date) }
                 val totalScheduled = scheduledHabits.sumOf { it.scheduleForDate(date).dailyTargetCount }
                 if (isFuture) {

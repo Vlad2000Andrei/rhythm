@@ -30,6 +30,7 @@ object WidgetDataBuilder {
         maxWeeks: Int = 26,
     ): SingleHabitWidgetData {
         val habit = configuredHabitId?.let { id -> habits.firstOrNull { it.id == id } }
+            ?: habits.firstOrNull { !it.isDiscontinuedOn(today) }
             ?: habits.firstOrNull()
             ?: return SingleHabitWidgetData(
                 habit = null,
@@ -95,8 +96,11 @@ object WidgetDataBuilder {
         }
 
         val pauseFmt = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+        val isDiscontinuedToday = habit.isDiscontinuedOn(today)
         val statusLabel = when {
             isCompletedToday -> "Completed Today"
+            isDiscontinuedToday ->
+                "Discontinued after ${habit.endedAfterDate?.format(pauseFmt) ?: ""}"
             activePause != null ->
                 "Paused until ${activePause.endDate.format(pauseFmt)} · Resumes ${activePause.resumesOnDate.format(pauseFmt)}"
             isScheduledToday && todaySchedule.dailyTargetCount > 1 ->
@@ -155,6 +159,7 @@ object WidgetDataBuilder {
                     .thenBy { it.instanceIndex },
             )
         val nextPending = pendingSorted.firstOrNull()
+        val activeHabitsToday = habits.filterNot { it.isDiscontinuedOn(today) }
         val nextTaskLabel = when {
             habits.isEmpty() -> "ADD YOUR FIRST HABIT"
             nextPending != null -> {
@@ -163,7 +168,8 @@ object WidgetDataBuilder {
                 "$timeText · $titleText"
             }
             dueInstances.isNotEmpty() -> "ALL ${dueInstances.size} COMPLETED TODAY"
-            habits.all { it.isPausedOn(today) } -> "ALL HABITS PAUSED TODAY"
+            activeHabitsToday.isEmpty() -> "NO ACTIVE HABITS"
+            activeHabitsToday.all { it.isPausedOn(today) } -> "ALL HABITS PAUSED TODAY"
             else -> "REST DAY · NO TASKS SCHEDULED"
         }
 
@@ -225,11 +231,13 @@ object WidgetDataBuilder {
         val dateShort = today.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH))
             .uppercase(Locale.ENGLISH)
 
+        val activeHabitsToday = habits.filterNot { it.isDiscontinuedOn(today) }
         val nextUpFooterLabel = when {
             habits.isEmpty() -> "TAP TO ADD FIRST HABIT"
             pendingItems.isNotEmpty() -> "NEXT UP: ${pendingItems.first().timeShortLabel}"
             totalCount > 0 -> "ALL TASKS DONE"
-            habits.all { it.isPausedOn(today) } -> "ALL HABITS PAUSED"
+            activeHabitsToday.isEmpty() -> "NO ACTIVE HABITS"
+            activeHabitsToday.all { it.isPausedOn(today) } -> "ALL HABITS PAUSED"
             else -> "REST DAY ALIGNED"
         }
 

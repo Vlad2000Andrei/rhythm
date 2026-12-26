@@ -26,6 +26,10 @@ class AlarmHabitReminderScheduler(
         val manager = alarmManager ?: return
         val now = LocalDateTime.now()
         val today = now.toLocalDate()
+        if (habit.isDiscontinuedOn(today)) {
+            cancelHabitReminders(habit)
+            return
+        }
         val tomorrow = today.plusDays(1)
         val todaySchedule = habit.scheduleForDate(today)
         val isPausedToday = habit.isPausedOn(today)
@@ -43,9 +47,9 @@ class AlarmHabitReminderScheduler(
                 continue
             }
 
-            val nextDate = nextUnpausedDateFrom(habit, tomorrow)
-            val nextSlot = habit.scheduleForDate(nextDate).targetTimes.getOrNull(index)
-            if (nextSlot != null && nextSlot.enabled) {
+            val nextDate = nextActiveUnpausedDateFrom(habit, tomorrow)
+            val nextSlot = nextDate?.let { habit.scheduleForDate(it).targetTimes.getOrNull(index) }
+            if (nextDate != null && nextSlot != null && nextSlot.enabled) {
                 val nextTrigger = nextDate.atTime(
                     nextSlot.hour.coerceIn(0, 23),
                     nextSlot.minute.coerceIn(0, 59),
@@ -100,13 +104,14 @@ class AlarmHabitReminderScheduler(
         }
     }
 
-    private fun nextUnpausedDateFrom(habit: Habit, startDate: LocalDate): LocalDate {
+    private fun nextActiveUnpausedDateFrom(habit: Habit, startDate: LocalDate): LocalDate? {
         var cursor = startDate
         repeat(64) {
+            if (habit.isDiscontinuedOn(cursor)) return null
             val activePause = habit.pauseWindows.firstOrNull { it.contains(cursor) } ?: return cursor
             cursor = activePause.endDate.plusDays(1)
         }
-        return cursor
+        return if (habit.isDiscontinuedOn(cursor)) null else cursor
     }
 
     private fun buildPendingIntent(

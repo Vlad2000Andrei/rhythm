@@ -28,16 +28,22 @@ data class AllHabitListItem(
     val scheduleSummary: String,
     val isPausedToday: Boolean = false,
     val pauseStatusLabel: String? = null,
+    val isDiscontinued: Boolean = false,
+    val endStatusLabel: String? = null,
 )
 
 data class AllHabitsUiState(
     val isLoading: Boolean = true,
     val totalHabits: Int = 0,
+    val totalActiveHabits: Int = 0,
+    val totalDiscontinuedHabits: Int = 0,
     val meanStreakDays: Int = 0,
     val completionRatePercent: Int = 0,
     val searchQuery: String = "",
     val selectedDomainKey: String = "ALL",
     val filterChips: List<AllHabitFilterChip> = emptyList(),
+    val filteredActiveHabits: List<AllHabitListItem> = emptyList(),
+    val filteredDiscontinuedHabits: List<AllHabitListItem> = emptyList(),
     val filteredHabits: List<AllHabitListItem> = emptyList(),
 )
 
@@ -111,10 +117,12 @@ class AllHabitsViewModel(
         }
 
         val dateFmt = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+        val dateWithYearFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
         val items = sortedHabits.map { habit ->
             val completedDates = fullyCompletedByHabit[habit.id].orEmpty()
-            val activePause = habit.activePause(today)
-            val nextPause = habit.nextScheduledPause(today)
+            val isDiscontinued = habit.isDiscontinued(today)
+            val activePause = if (isDiscontinued) null else habit.activePause(today)
+            val nextPause = if (isDiscontinued) null else habit.nextScheduledPause(today)
             val pauseLabel = when {
                 activePause != null -> "PAUSED UNTIL ${activePause.endDate.format(dateFmt).uppercase(Locale.ENGLISH)}"
                 nextPause != null -> if (nextPause.startDate == nextPause.endDate) {
@@ -123,6 +131,14 @@ class AllHabitsViewModel(
                     "PAUSES ${nextPause.startDate.format(dateFmt).uppercase(Locale.ENGLISH)}–${nextPause.endDate.format(dateFmt).uppercase(Locale.ENGLISH)}"
                 }
                 else -> null
+            }
+            val endLabel = habit.endedAfterDate?.let { endAfter ->
+                val fmt = if (endAfter.year == today.year) dateFmt else dateWithYearFmt
+                when {
+                    isDiscontinued -> "ENDED AFTER ${endAfter.format(fmt).uppercase(Locale.ENGLISH)}"
+                    endAfter == today -> "ENDS AFTER TODAY"
+                    else -> "ENDS AFTER ${endAfter.format(fmt).uppercase(Locale.ENGLISH)}"
+                }
             }
             AllHabitListItem(
                 habit = habit,
@@ -134,11 +150,16 @@ class AllHabitsViewModel(
                 scheduleSummary = CadenceEvaluator.formatHabitScheduleSummary(habit.latestSchedule),
                 isPausedToday = activePause != null,
                 pauseStatusLabel = pauseLabel,
+                isDiscontinued = isDiscontinued,
+                endStatusLabel = endLabel,
             )
         }
 
-        val meanStreakDays = if (items.isNotEmpty()) {
-            items.map { it.streakDays }.average().roundToInt()
+        val activeItems = items.filter { !it.isDiscontinued }
+        val discontinuedItems = items.filter { it.isDiscontinued }
+        val streakSource = activeItems.ifEmpty { items }
+        val meanStreakDays = if (streakSource.isNotEmpty()) {
+            streakSource.map { it.streakDays }.average().roundToInt()
         } else {
             0
         }
@@ -185,7 +206,7 @@ class AllHabitsViewModel(
         }
 
         val query = searchQuery.trim().lowercase(Locale.ENGLISH)
-        val filteredHabits = items.filter { item ->
+        val matchingItems = items.filter { item ->
             val matchesDomain = effectiveDomainKey == "ALL" ||
                 item.habit.domain.trim().uppercase(Locale.ENGLISH) == effectiveDomainKey
             val matchesQuery = query.isEmpty() ||
@@ -196,19 +217,29 @@ class AllHabitsViewModel(
                 item.habit.latestSchedule.cadenceType.label.lowercase(Locale.ENGLISH).contains(query) ||
                 item.scheduleSummary.lowercase(Locale.ENGLISH).contains(query) ||
                 item.pauseStatusLabel.orEmpty().lowercase(Locale.ENGLISH).contains(query) ||
-                (item.isPausedToday && "paused".contains(query))
+                item.endStatusLabel.orEmpty().lowercase(Locale.ENGLISH).contains(query) ||
+                (item.isPausedToday && "paused".contains(query)) ||
+                (item.isDiscontinued && ("discontinued".contains(query) || "ended".contains(query))) ||
+                (item.endStatusLabel != null && !item.isDiscontinued && "ending".contains(query))
             matchesDomain && matchesQuery
         }
+
+        val filteredActiveHabits = matchingItems.filter { !it.isDiscontinued }
+        val filteredDiscontinuedHabits = matchingItems.filter { it.isDiscontinued }
 
         return AllHabitsUiState(
             isLoading = false,
             totalHabits = sortedHabits.size,
+            totalActiveHabits = activeItems.size,
+            totalDiscontinuedHabits = discontinuedItems.size,
             meanStreakDays = meanStreakDays,
             completionRatePercent = matrix.consistencyPercent,
             searchQuery = searchQuery,
             selectedDomainKey = effectiveDomainKey,
             filterChips = filterChips,
-            filteredHabits = filteredHabits,
+            filteredActiveHabits = filteredActiveHabits,
+            filteredDiscontinuedHabits = filteredDiscontinuedHabits,
+            filteredHabits = filteredActiveHabits + filteredDiscontinuedHabits,
         )
     }
 

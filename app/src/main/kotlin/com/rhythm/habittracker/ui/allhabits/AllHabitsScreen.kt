@@ -36,12 +36,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +55,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -120,6 +126,8 @@ fun AllHabitsScreenContent(
     onCreateHabit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var isDiscontinuedExpanded by remember { mutableStateOf(true) }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = RhythmSurface,
@@ -171,6 +179,8 @@ fun AllHabitsScreenContent(
             item(key = "inventory_telemetry") {
                 SystemInventoryHeader(
                     totalHabits = uiState.totalHabits,
+                    totalActiveHabits = uiState.totalActiveHabits,
+                    totalDiscontinuedHabits = uiState.totalDiscontinuedHabits,
                     meanStreakDays = uiState.meanStreakDays,
                     completionRatePercent = uiState.completionRatePercent,
                 )
@@ -220,24 +230,77 @@ fun AllHabitsScreenContent(
                 }
             }
 
-            if (uiState.filteredHabits.isNotEmpty()) {
-                items(
-                    items = uiState.filteredHabits,
-                    key = { it.habit.id },
-                ) { item ->
-                    AllHabitCard(
-                        item = item,
-                        onOpenDetail = { onOpenHabitDetail(item.habit.id) },
-                        onEdit = { onEditHabit(item.habit.id) },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = tween(220),
-                            placementSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessLow,
+            val activeHabits = uiState.filteredActiveHabits.ifEmpty {
+                if (uiState.filteredDiscontinuedHabits.isEmpty()) uiState.filteredHabits else emptyList()
+            }
+            val discontinuedHabits = uiState.filteredDiscontinuedHabits
+
+            if (activeHabits.isNotEmpty() || discontinuedHabits.isNotEmpty()) {
+                if (activeHabits.isNotEmpty()) {
+                    if (discontinuedHabits.isNotEmpty()) {
+                        item(key = "active_group_header") {
+                            AllHabitsGroupHeader(
+                                title = "ACTIVE (${activeHabits.size})",
+                                trailingLabel = "CADENCES",
+                            )
+                        }
+                    }
+
+                    items(
+                        items = activeHabits,
+                        key = { it.habit.id },
+                    ) { item ->
+                        AllHabitCard(
+                            item = item,
+                            onOpenDetail = { onOpenHabitDetail(item.habit.id) },
+                            onEdit = { onEditHabit(item.habit.id) },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(220),
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessLow,
+                                ),
+                                fadeOutSpec = tween(180),
                             ),
-                            fadeOutSpec = tween(180),
-                        ),
-                    )
+                        )
+                    }
+                }
+
+                if (discontinuedHabits.isNotEmpty()) {
+                    item(key = "discontinued_group_header") {
+                        DiscontinuedGroupHeader(
+                            count = discontinuedHabits.size,
+                            expanded = isDiscontinuedExpanded,
+                            onToggle = { isDiscontinuedExpanded = !isDiscontinuedExpanded },
+                            modifier = Modifier
+                                .padding(top = if (activeHabits.isNotEmpty()) 6.dp else 0.dp)
+                                .animateItem(
+                                    fadeInSpec = tween(220),
+                                    fadeOutSpec = tween(180),
+                                ),
+                        )
+                    }
+
+                    if (isDiscontinuedExpanded) {
+                        items(
+                            items = discontinuedHabits,
+                            key = { "discontinued_${it.habit.id}" },
+                        ) { item ->
+                            AllHabitCard(
+                                item = item,
+                                onOpenDetail = { onOpenHabitDetail(item.habit.id) },
+                                onEdit = { onEditHabit(item.habit.id) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(220),
+                                    placementSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessLow,
+                                    ),
+                                    fadeOutSpec = tween(180),
+                                ),
+                            )
+                        }
+                    }
                 }
             } else if (!uiState.isLoading) {
                 item(key = "empty_inventory") {
@@ -296,9 +359,18 @@ private fun AllHabitsTopBar(
 @Composable
 private fun SystemInventoryHeader(
     totalHabits: Int,
+    totalActiveHabits: Int,
+    totalDiscontinuedHabits: Int,
     meanStreakDays: Int,
     completionRatePercent: Int,
 ) {
+    val activeCount = if (totalActiveHabits == 0 && totalDiscontinuedHabits == 0) totalHabits else totalActiveHabits
+    val subtitleText = if (totalDiscontinuedHabits > 0) {
+        "%02d ACTIVE · %02d DISCONTINUED".format(activeCount, totalDiscontinuedHabits)
+    } else {
+        "ACTIVE CADENCES · %02d REGISTERED".format(totalHabits)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -311,7 +383,7 @@ private fun SystemInventoryHeader(
                 color = RhythmOnSurfaceVariant,
             )
             Text(
-                text = "ACTIVE CADENCES · %02d REGISTERED".format(totalHabits),
+                text = subtitleText,
                 style = RhythmTheme.tokens.labelSm,
                 fontWeight = FontWeight.SemiBold,
                 color = RhythmSecondary,
@@ -476,6 +548,96 @@ private fun HabitSearchBar(
 }
 
 @Composable
+private fun AllHabitsGroupHeader(
+    title: String,
+    trailingLabel: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = RhythmTheme.tokens.labelSm,
+            fontWeight = FontWeight.SemiBold,
+            color = RhythmOnSurface,
+        )
+        Text(
+            text = trailingLabel,
+            style = RhythmTheme.tokens.labelSm,
+            color = RhythmSecondary,
+        )
+    }
+}
+
+@Composable
+private fun DiscontinuedGroupHeader(
+    count: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = RhythmSurfaceContainerLow,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onToggle),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Archive,
+                    contentDescription = null,
+                    tint = RhythmOnSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "DISCONTINUED ($count)",
+                    style = RhythmTheme.tokens.labelSm,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RhythmOnSurfaceVariant,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = if (expanded) "HIDE" else "SHOW",
+                    style = RhythmTheme.tokens.labelSm,
+                    color = RhythmSecondary,
+                )
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Rounded.KeyboardArrowUp
+                    } else {
+                        Icons.Rounded.KeyboardArrowDown
+                    },
+                    contentDescription = if (expanded) "Collapse discontinued habits" else "Expand discontinued habits",
+                    tint = RhythmOnSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AllHabitCard(
     item: AllHabitListItem,
     onOpenDetail: () -> Unit,
@@ -483,12 +645,16 @@ private fun AllHabitCard(
     modifier: Modifier = Modifier,
 ) {
     val accent = item.habit.accentColor.color
+    val isDiscontinued = item.isDiscontinued
+    val barColor = if (isDiscontinued) accent.copy(alpha = 0.42f) else accent
+    val cardColor = if (isDiscontinued) RhythmSurfaceContainerLow.copy(alpha = 0.72f) else RhythmSurfaceContainerLowest
+    val titleColor = if (isDiscontinued) RhythmOnSurfaceVariant else RhythmOnSurface
     val headerLabel = item.habit.badgeLabel.ifBlank { item.habit.latestSchedule.cadenceType.label }
         .uppercase(Locale.ENGLISH)
 
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = RhythmSurfaceContainerLowest,
+        color = cardColor,
         border = BorderStroke(1.dp, RhythmSurfaceContainerHigh),
         modifier = modifier
             .fillMaxWidth()
@@ -507,7 +673,7 @@ private fun AllHabitCard(
                     .width(6.dp)
                     .fillMaxHeight()
                     .clip(CircleShape)
-                    .background(accent),
+                    .background(barColor),
             )
 
             Column(
@@ -536,13 +702,13 @@ private fun AllHabitCard(
                         Icon(
                             imageVector = Icons.Filled.LocalFireDepartment,
                             contentDescription = null,
-                            tint = accent,
+                            tint = barColor,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
                             text = "%02d".format(item.streakDays),
                             style = RhythmTheme.tokens.counterMd,
-                            color = RhythmOnSurface,
+                            color = titleColor,
                         )
                         Text(
                             text = "D",
@@ -556,27 +722,52 @@ private fun AllHabitCard(
                     text = item.habit.title,
                     style = RhythmTheme.tokens.bodyLg,
                     fontWeight = FontWeight.SemiBold,
-                    color = RhythmOnSurface,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                if (item.pauseStatusLabel != null) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = if (item.isPausedToday) {
-                            Color(0xFFD97706).copy(alpha = 0.14f)
-                        } else {
-                            RhythmSurfaceContainerLow
-                        },
+                if (item.pauseStatusLabel != null || item.endStatusLabel != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = item.pauseStatusLabel,
-                            style = RhythmTheme.tokens.labelSm,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (item.isPausedToday) Color(0xFFD97706) else RhythmOnSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
+                        item.pauseStatusLabel?.let { pauseLabel ->
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = if (item.isPausedToday) {
+                                    Color(0xFFD97706).copy(alpha = 0.14f)
+                                } else {
+                                    RhythmSurfaceContainerLow
+                                },
+                            ) {
+                                Text(
+                                    text = pauseLabel,
+                                    style = RhythmTheme.tokens.labelSm,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (item.isPausedToday) Color(0xFFD97706) else RhythmOnSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        item.endStatusLabel?.let { endLabel ->
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = if (isDiscontinued) {
+                                    RhythmSurfaceContainerHigh
+                                } else {
+                                    Color(0xFFD97706).copy(alpha = 0.12f)
+                                },
+                            ) {
+                                Text(
+                                    text = endLabel,
+                                    style = RhythmTheme.tokens.labelSm,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDiscontinued) RhythmOnSurfaceVariant else Color(0xFFD97706),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -717,12 +908,63 @@ private fun ZeroCadencesFoundCard(
 @Preview(showBackground = true, backgroundColor = 0xFFF8F9FB)
 @Composable
 fun AllHabitsScreenPreview() {
+    val activePreview = listOf(
+        AllHabitListItem(
+            habit = Habit.singleSchedule(
+                id = 1L,
+                title = "Deep Work",
+                description = "After brewing double-shot, terminal is open, phone locked in drawer.",
+                domain = "Focus",
+                subTag = "Block 01",
+                colorHex = HabitAccentColor.ROYAL_BLUE.hex,
+                cadenceType = CadenceType.DAILY,
+                targetTimes = listOf(TargetTimeSlot("t1", 8, 30, true)),
+            ),
+            streakDays = 42,
+            scheduleSummary = "DAILY · 08:30 AM",
+        ),
+        AllHabitListItem(
+            habit = Habit.singleSchedule(
+                id = 2L,
+                title = "Tempo Run",
+                description = "Shoes set at doorway the prior evening. Target zone: 4:45/km.",
+                domain = "Fitness",
+                subTag = "Endurance",
+                colorHex = HabitAccentColor.EMERALD_GREEN.hex,
+                cadenceType = CadenceType.WEEKLY,
+                scheduledDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+                targetTimes = listOf(TargetTimeSlot("t2", 7, 0, true)),
+            ),
+            streakDays = 18,
+            scheduleSummary = "WEEKLY · MON, WED, FRI · 07:00 AM",
+        ),
+    )
+    val discontinuedPreview = listOf(
+        AllHabitListItem(
+            habit = Habit.singleSchedule(
+                id = 3L,
+                title = "Read Literature",
+                description = "Kindle or paper copy only. No back-lit screens post 21:30.",
+                domain = "Mind",
+                subTag = "Cognition",
+                colorHex = HabitAccentColor.WARM_AMBER.hex,
+                cadenceType = CadenceType.DAILY,
+                targetTimes = listOf(TargetTimeSlot("t3", 21, 45, true)),
+            ),
+            streakDays = 29,
+            scheduleSummary = "DAILY · 09:45 PM",
+            isDiscontinued = true,
+            endStatusLabel = "ENDED AFTER MAY 10",
+        ),
+    )
     RhythmTheme {
         AllHabitsScreenContent(
             uiState = AllHabitsUiState(
                 isLoading = false,
                 totalHabits = 3,
-                meanStreakDays = 29,
+                totalActiveHabits = 2,
+                totalDiscontinuedHabits = 1,
+                meanStreakDays = 30,
                 completionRatePercent = 86,
                 searchQuery = "",
                 selectedDomainKey = "ALL",
@@ -732,51 +974,9 @@ fun AllHabitsScreenPreview() {
                     AllHabitFilterChip("FITNESS", "FITNESS (1)", 1),
                     AllHabitFilterChip("MIND", "MIND (1)", 1),
                 ),
-                filteredHabits = listOf(
-                    AllHabitListItem(
-                        habit = Habit.singleSchedule(
-                            id = 1L,
-                            title = "Deep Work",
-                            description = "After brewing double-shot, terminal is open, phone locked in drawer.",
-                            domain = "Focus",
-                            subTag = "Block 01",
-                            colorHex = HabitAccentColor.ROYAL_BLUE.hex,
-                            cadenceType = CadenceType.DAILY,
-                            targetTimes = listOf(TargetTimeSlot("t1", 8, 30, true)),
-                        ),
-                        streakDays = 42,
-                        scheduleSummary = "DAILY · 08:30 AM",
-                    ),
-                    AllHabitListItem(
-                        habit = Habit.singleSchedule(
-                            id = 2L,
-                            title = "Tempo Run",
-                            description = "Shoes set at doorway the prior evening. Target zone: 4:45/km.",
-                            domain = "Fitness",
-                            subTag = "Endurance",
-                            colorHex = HabitAccentColor.EMERALD_GREEN.hex,
-                            cadenceType = CadenceType.WEEKLY,
-                            scheduledDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
-                            targetTimes = listOf(TargetTimeSlot("t2", 7, 0, true)),
-                        ),
-                        streakDays = 18,
-                        scheduleSummary = "WEEKLY · MON, WED, FRI · 07:00 AM",
-                    ),
-                    AllHabitListItem(
-                        habit = Habit.singleSchedule(
-                            id = 3L,
-                            title = "Read Literature",
-                            description = "Kindle or paper copy only. No back-lit screens post 21:30.",
-                            domain = "Mind",
-                            subTag = "Cognition",
-                            colorHex = HabitAccentColor.WARM_AMBER.hex,
-                            cadenceType = CadenceType.DAILY,
-                            targetTimes = listOf(TargetTimeSlot("t3", 21, 45, true)),
-                        ),
-                        streakDays = 29,
-                        scheduleSummary = "DAILY · 09:45 PM",
-                    ),
-                ),
+                filteredActiveHabits = activePreview,
+                filteredDiscontinuedHabits = discontinuedPreview,
+                filteredHabits = activePreview + discontinuedPreview,
             ),
             onNavigateBack = {},
             onSearchQueryChanged = {},

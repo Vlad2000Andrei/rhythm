@@ -156,7 +156,8 @@ class WidgetConfigActivity : ComponentActivity() {
                         habits.isNotEmpty() &&
                         (selectedHabitId == null || habits.none { it.id == selectedHabitId })
                     ) {
-                        selectedHabitId = habits.first().id
+                        val today = LocalDate.now()
+                        selectedHabitId = (habits.firstOrNull { !it.isDiscontinuedOn(today) } ?: habits.first()).id
                     }
                 }
 
@@ -589,6 +590,9 @@ private fun WidgetConfigScreen(
                                     )
                                     Text(
                                         text = buildString {
+                                            if (habit.isDiscontinuedOn(today)) {
+                                                append("DISCONTINUED · ")
+                                            }
                                             if (habit.badgeLabel.isNotBlank()) {
                                                 append(habit.badgeLabel.uppercase())
                                                 append(" · ")

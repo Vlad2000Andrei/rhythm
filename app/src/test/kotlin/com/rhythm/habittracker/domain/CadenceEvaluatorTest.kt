@@ -1069,4 +1069,70 @@ class CadenceEvaluatorTest {
         )
         assertEquals(5, CadenceEvaluator.calculateStreak(flexHabit, completed, monday.plusWeeks(1)))
     }
+
+    // =========================================================================
+    // Discontinued Habits (End After Date)
+    // =========================================================================
+
+    @Test
+    fun discontinuedHabit_stopsSchedulingAfterEndDatePreservesHistoryAndBlocksReschedule() {
+        val start = LocalDate.of(2026, 5, 1)
+        val endAfter = LocalDate.of(2026, 5, 10)
+        val afterEnd = LocalDate.of(2026, 5, 11)
+
+        val habit = Habit.singleSchedule(
+            id = 40L,
+            title = "Antibiotics",
+            cadenceType = CadenceType.DAILY,
+            createdAtEpochDay = start.toEpochDay(),
+            endedAfterDate = endAfter,
+        )
+
+        assertFalse(habit.isDiscontinuedOn(endAfter))
+        assertTrue(habit.isDiscontinuedOn(afterEnd))
+        assertTrue(CadenceEvaluator.isHabitScheduledOn(habit, endAfter))
+        assertFalse(CadenceEvaluator.isHabitScheduledOn(habit, afterEnd))
+        assertTrue(CadenceEvaluator.isHabitDueOn(habit, endAfter, emptySet()))
+        assertFalse(CadenceEvaluator.isHabitDueOn(habit, afterEnd, emptySet()))
+
+        // Historical completions up to endAfter preserve streak even weeks later
+        val completed = (0L..9L).map { start.plusDays(it) }.toSet()
+        assertEquals(10, CadenceEvaluator.calculateStreak(habit, completed, LocalDate.of(2026, 5, 25)))
+        assertEquals(10, CadenceEvaluator.calculateBestStreak(habit, completed, LocalDate.of(2026, 5, 25)))
+
+        // Cannot reschedule onto a discontinued date
+        assertNull(
+            CadenceEvaluator.rescheduleHabitDate(
+                habit,
+                fromDate = endAfter,
+                toDate = afterEnd,
+            ),
+        )
+    }
+
+    @Test
+    fun discontinuedHabit_flexiblePoolProratesFinalWeekAndPreservesStreak() {
+        val monday = LocalDate.of(2026, 5, 11)
+        val wednesday = LocalDate.of(2026, 5, 13)
+        val flexHabit = Habit.singleSchedule(
+            id = 41L,
+            title = "Sprint Prep",
+            cadenceType = CadenceType.WEEKLY,
+            weeklyTargetMode = WeeklyTargetMode.FLEXIBLE_POOL,
+            scheduledDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY), // 3x/week
+            createdAtEpochDay = monday.minusWeeks(1).toEpochDay(),
+            endedAfterDate = wednesday, // Mon..Wed active (3 days -> prorated target = 1), Thu..Sun discontinued
+        )
+
+        assertEquals(1, CadenceEvaluator.flexiblePoolDueTargetForWeek(flexHabit, monday, monday))
+        assertEquals(0, CadenceEvaluator.flexiblePoolDueTargetForWeek(flexHabit, monday.plusWeeks(1), monday.plusWeeks(1)))
+        assertTrue(CadenceEvaluator.isHabitDueOn(flexHabit, monday, emptySet()))
+        assertFalse(CadenceEvaluator.isHabitDueOn(flexHabit, wednesday, setOf(monday)))
+
+        val completed = setOf(
+            monday.minusWeeks(1), monday.minusWeeks(1).plusDays(2), monday.minusWeeks(1).plusDays(4),
+            monday,
+        )
+        assertEquals(4, CadenceEvaluator.calculateStreak(flexHabit, completed, monday.plusWeeks(2)))
+    }
 }

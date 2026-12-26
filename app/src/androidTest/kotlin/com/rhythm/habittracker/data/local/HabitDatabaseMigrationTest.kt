@@ -160,9 +160,9 @@ class HabitDatabaseMigrationTest {
         }
         v4Helper.close()
 
-        // 2. Open with Room v5 + MIGRATION_4_5 (no destructive fallback allowed in this test!)
+        // 2. Open with Room v6 + MIGRATION_4_5 + MIGRATION_5_6 (no destructive fallback allowed in this test!)
         val migratedDb = Room.databaseBuilder(context, HabitDatabase::class.java, dbName)
-            .addMigrations(HabitDatabase.MIGRATION_4_5)
+            .addMigrations(HabitDatabase.MIGRATION_4_5, HabitDatabase.MIGRATION_5_6)
             .build()
 
         try {
@@ -220,6 +220,11 @@ class HabitDatabaseMigrationTest {
                 listOf(HabitPauseWindow(0L, LocalDate.of(2026, 5, 20), LocalDate.of(2026, 5, 25)).toEntity(3L)),
             )
             assertEquals(1, dao.getHabitWithDetailsById(3L)?.pauses?.size)
+            assertNull(h.endedAfterDate)
+
+            val endDay = LocalDate.of(2026, 5, 21)
+            dao.updateEndedAfterEpochDay(3L, endDay.toEpochDay())
+            assertEquals(endDay, dao.getHabitWithDetailsById(3L)?.toDomain()?.endedAfterDate)
         } finally {
             migratedDb.close()
         }

@@ -6,7 +6,7 @@ Rhythm is 100% offline-first. It starts with a clean, empty state (no pre-seeded
 
 ## Room Database Schema (`rhythm_habits.db`)
 
-Defined in [`HabitDatabase.kt`](../app/src/main/kotlin/com/rhythm/habittracker/data/local/HabitDatabase.kt) (schema version `5`, with migrations `MIGRATION_2_3`, `MIGRATION_3_4`, and lossless `MIGRATION_4_5`) with entities in [`HabitEntity.kt`](../app/src/main/kotlin/com/rhythm/habittracker/data/local/entity/HabitEntity.kt) and queries in [`HabitDao.kt`](../app/src/main/kotlin/com/rhythm/habittracker/data/local/dao/HabitDao.kt).
+Defined in [`HabitDatabase.kt`](../app/src/main/kotlin/com/rhythm/habittracker/data/local/HabitDatabase.kt) (schema version `6`, with migrations `MIGRATION_2_3`, `MIGRATION_3_4`, lossless `MIGRATION_4_5`, and `MIGRATION_5_6`) with entities in [`HabitEntity.kt`](../app/src/main/kotlin/com/rhythm/habittracker/data/local/entity/HabitEntity.kt) and queries in [`HabitDao.kt`](../app/src/main/kotlin/com/rhythm/habittracker/data/local/dao/HabitDao.kt).
 
 ```mermaid
 erDiagram
@@ -24,6 +24,7 @@ erDiagram
         Boolean skipReminderIfCompleted
         Int sortOrder
         Long createdAtEpochDay "LocalDate.toEpochDay()"
+        Long endedAfterEpochDay "nullable inclusive last active LocalDate.toEpochDay()"
         String rescheduledFromEpochDaysCsv "Sorted epoch days moved off base schedule"
         String rescheduledToEpochDaysCsv "Sorted epoch days added by rescheduling"
     }
@@ -84,8 +85,9 @@ erDiagram
   2. Backs up and drops `habit_completions` temporarily so no foreign key references `habits` during table rebuild.
   3. Stages v4 schedule columns into `habit_schedules_tmp` binding `HabitSchedule.BASELINE_EPOCH_DAY` as a `Long` parameter (avoiding SQLite literal coercion of `Long.MIN_VALUE`), rebuilds `habits` with the 11 lean identity/reschedule columns, and restores `sqlite_sequence`.
   4. Creates `habit_schedules` (unique index on `(habitId, effectiveFromEpochDay)`, `ON DELETE CASCADE`), `habit_pauses` (indexed on `habitId`, `ON DELETE CASCADE`), and recreates `habit_completions` (`ON DELETE CASCADE` + `dateEpochDay` index), restoring staged rows guarded by `WHERE habitId IN (SELECT id FROM habits)`.
-- **Serialized Mutations & Pause Operations (`HabitRepository.kt`, `HabitDao.kt`)**:
-  - `RoomHabitRepository` serializes all `saveHabit`, `pauseHabit`, `resumeOrCancelPause`, `rescheduleHabitWithUndo`, and `undoReschedule` writes through a unified `habitMutationMutex` (`insertHabit` uses `OnConflictStrategy.ABORT`; `upsertHabitWithDetails` atomically saves `HabitEntity` + schedules + pauses; `replacePausesForHabit` replaces pause windows cleanly).
+- **Lossless v5 -> v6 Migration (`MIGRATION_5_6`)**: Adds nullable `endedAfterEpochDay` (`INTEGER DEFAULT NULL`) to `habits` in place so existing habits default to ongoing (`endedAfterDate == null`) while discontinued habits retain full `habit_schedules`, `habit_pauses`, and `habit_completions` history.
+- **Serialized Mutations, Pause & Discontinue Operations (`HabitRepository.kt`, `HabitDao.kt`)**:
+  - `RoomHabitRepository` serializes all `saveHabit`, `pauseHabit`, `resumeOrCancelPause`, `discontinueHabit`, `rescheduleHabitWithUndo`, and `undoReschedule` writes through a unified `habitMutationMutex` (`insertHabit` uses `OnConflictStrategy.ABORT`; `upsertHabitWithDetails` atomically saves `HabitEntity` + schedules + pauses; `replacePausesForHabit` replaces pause windows cleanly; `updateEndedAfterEpochDay` updates `endedAfterEpochDay` in place without disturbing history).
   - `scheduledDaysCsv` stores sorted ISO-8601 `DayOfWeek.value` integers (`1..7`); `monthlyDatesCsv` stores sorted day-of-month integers (`1..31`); `rescheduledFromEpochDaysCsv`/`rescheduledToEpochDaysCsv` store sorted epoch days; `targetTimesJson` serializes `List<TargetTimeSlot>` via `kotlinx.serialization.json.Json`.
   - Room `@Transaction` helpers (`updateRescheduleAndClearCompletionsForDates` using targeted `updateRescheduleOverrides`, and `restoreRescheduleAndCompletionsForDates`) atomically clear/restore completion rows without touching schedules or pauses; `undoReschedule` rejects stale tokens if `CadenceEvaluator.hasHabitScheduleOrPauseChanged` is true.
   - `getCompletedDatesInWeek` queries `getCompletionsForHabitInRange` across the ISO `Mon–Sun` week and evaluates each day against `habit.scheduleForDate(d).dailyTargetCount`.
@@ -146,8 +148,8 @@ sequenceDiagram
 ```
 
 ### Key Behaviors
-- **Date-Aware Smart-Cutoff & Slot Cleanup**: `AlarmHabitReminderScheduler` scans `MAX_MANAGED_SLOTS = 20` slot indices, scheduling today against `habit.scheduleForDate(today)` (when unpaused) and future alarms against `habit.scheduleForDate(nextUnpausedDateFrom(habit, tomorrow))` so smart-cutoff `"starts tomorrow"` edits and upcoming pauses transition seamlessly, while cancelling removed slots cleanly using `PendingIntent.FLAG_NO_CREATE`.
-- **Pause & Per-Instance Smart Suppression**: `HabitReminderReceiver` suppresses notifications whenever `habit.isPausedOn(today)` is true, the target slot is muted (`!slotEnabled`), the habit is not due (`!CadenceEvaluator.isHabitDueOn` including weekly flexible pools), or `habit.skipReminderIfCompleted` is enabled and that `slotIndex` / `todaySchedule.dailyTargetCount` is already complete.
+- **Date-Aware Smart-Cutoff, Pause & End-Date Cleanup**: `AlarmHabitReminderScheduler` cancels all alarms when `habit.isDiscontinuedOn(today)` is true, and otherwise scans `MAX_MANAGED_SLOTS = 20` slot indices, scheduling today against `habit.scheduleForDate(today)` (when unpaused) and future alarms against `habit.scheduleForDate(nextActiveUnpausedDateFrom(habit, tomorrow))` (returning `null` if the next active date falls after `endedAfterDate`) so smart-cutoff `"starts tomorrow"` edits, upcoming pauses, and scheduled end dates transition seamlessly while cancelling removed/ended slots cleanly using `PendingIntent.FLAG_NO_CREATE`.
+- **Discontinue, Pause & Per-Instance Smart Suppression**: `HabitReminderReceiver` suppresses notifications whenever `habit.isDiscontinuedOn(today)` or `habit.isPausedOn(today)` is true, the target slot is muted (`!slotEnabled`), the habit is not due (`!CadenceEvaluator.isHabitDueOn` including weekly flexible pools), or `habit.skipReminderIfCompleted` is enabled and that `slotIndex` / `todaySchedule.dailyTargetCount` is already complete.
 - **Android 13+ (`API 33+`) Runtime Permission**: `AddEditHabitScreen` requests `android.permission.POST_NOTIFICATIONS` via `ActivityResultContracts.RequestPermission()` when enabling a time-slot cue or committing a habit with active reminders.
 
 ---

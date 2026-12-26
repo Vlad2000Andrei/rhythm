@@ -378,6 +378,47 @@ class AddEditHabitViewModelTest {
 
         assertEquals(chosenStart, repo.savedHabits.single().latestSchedule.anchorDate)
     }
+
+    @Test
+    fun endedAfterDate_stagesChangesSavesWithoutScopePromptAndPersists() = runTest {
+        val existing = Habit.singleSchedule(
+            id = 55L,
+            title = "Evening Reading",
+            cadenceType = CadenceType.DAILY,
+            createdAtEpochDay = fixedToday.minusDays(5).toEpochDay(),
+        )
+        val repo = InMemoryHabitRepo(listOf(existing))
+        val scheduler = RecordingScheduler()
+
+        val viewModel = AddEditHabitViewModel(
+            editingHabitId = 55L,
+            repository = repo,
+            draftStore = null,
+            reminderScheduler = scheduler,
+            clockTodayProvider = { fixedToday },
+        )
+        advanceUntilIdle()
+
+        val endAfter = fixedToday.minusDays(1)
+        viewModel.selectEndedAfterDate(endAfter)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+        assertEquals(endAfter, viewModel.uiState.value.endedAfterDate)
+
+        val events = mutableListOf<AddEditHabitEvent>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            events += viewModel.events.first()
+        }
+        viewModel.commitHabit()
+        advanceUntilIdle()
+        job.join()
+
+        assertNull(viewModel.uiState.value.pendingSaveScopeDialog)
+        assertEquals(endAfter, repo.savedHabits.single().endedAfterDate)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+        assertTrue(events.single() is AddEditHabitEvent.Committed)
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

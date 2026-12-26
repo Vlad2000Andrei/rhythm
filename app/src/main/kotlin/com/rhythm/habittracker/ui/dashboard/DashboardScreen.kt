@@ -2314,7 +2314,8 @@ private fun RescheduleHabitDialog(
     val isSameDate = selectedTargetDate == currentDate
     val isAlreadyScheduled = !isSameDate && CadenceEvaluator.isHabitScheduledOn(item.habit, selectedTargetDate)
     val isPausedTarget = !isSameDate && item.habit.isPausedOn(selectedTargetDate)
-    val canConfirm = !isSameDate && !isAlreadyScheduled && !isPausedTarget
+    val isDiscontinuedTarget = !isSameDate && item.habit.isDiscontinuedOn(selectedTargetDate)
+    val canConfirm = !isSameDate && !isAlreadyScheduled && !isPausedTarget && !isDiscontinuedTarget
 
     val quickOptions = remember(currentDate) {
         listOf(
@@ -2460,8 +2461,9 @@ private fun RescheduleHabitDialog(
                                     val isSelected = date == selectedTargetDate
                                     val isCurrent = date == currentDate
                                     val isPausedDate = item.habit.isPausedOn(date)
+                                    val isDiscontinuedDate = item.habit.isDiscontinuedOn(date)
                                     val hasScheduledInstance = CadenceEvaluator.isHabitScheduledOn(item.habit, date)
-                                    val hasConflict = isAlreadyScheduled || isPausedTarget
+                                    val hasConflict = isAlreadyScheduled || isPausedTarget || isDiscontinuedTarget
                                     val bg = when {
                                         isSelected && hasConflict -> RhythmError
                                         isSelected -> RhythmPrimary
@@ -2470,6 +2472,7 @@ private fun RescheduleHabitDialog(
                                     }
                                     val fg = when {
                                         isSelected -> RhythmOnPrimary
+                                        isDiscontinuedDate -> RhythmOnSurfaceVariant.copy(alpha = 0.42f)
                                         isPausedDate -> RhythmOnSurfaceVariant.copy(alpha = 0.65f)
                                         isCurrent -> RhythmOnSurface
                                         else -> RhythmOnSurface
@@ -2536,7 +2539,32 @@ private fun RescheduleHabitDialog(
                     }
                 }
 
-                if (isPausedTarget) {
+                if (isDiscontinuedTarget) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = RhythmError.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, RhythmError.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.WarningAmber,
+                                contentDescription = null,
+                                tint = RhythmError,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "\"${item.habit.title}\" is discontinued on ${selectedTargetDate.format(dateFormatter)}. Choose an earlier active date or reactivate the habit first.",
+                                style = tokens.bodySm,
+                                color = RhythmError,
+                            )
+                        }
+                    }
+                } else if (isPausedTarget) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = RhythmError.copy(alpha = 0.08f),
